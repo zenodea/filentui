@@ -1101,6 +1101,7 @@ dependencies = [
  "ratatui",
  "rpassword",
  "rustix",
+ "serde_json",
  "tempfile",
  "tokio",
  "tokio-util",

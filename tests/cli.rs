@@ -20,7 +20,11 @@ fn help_and_version_work_without_an_account_or_terminal() {
     ] {
         let out = cli(&[flag]);
         assert!(out.status.success(), "{out:?}");
-        assert!(String::from_utf8_lossy(&out.stdout).contains(expected));
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains(expected));
+        if flag == "--help" {
+            assert!(text.contains("--forget-login"));
+        }
         assert!(out.stderr.is_empty(), "{out:?}");
     }
 }
@@ -30,6 +34,8 @@ fn noninteractive_start_and_unknown_arguments_fail_before_sign_in() {
     for (args, expected) in [
         (&[][..], "interactive terminal"),
         (&["--unknown"][..], "--help"),
+        (&["--forget-login", "unexpected"][..], "--help"),
+        (&["--forget-login"][..], "Secret Service is unavailable"),
     ] {
         let out = cli(args);
         assert!(!out.status.success(), "{out:?}");

@@ -4,25 +4,29 @@ A keyboard-driven Filen Drive browser for Linux. Browse your account, see which 
 
 ![Files view with a selected PDF, local match indicators, and storage usage (example data)](docs/files-view.svg)
 
-## Run
+## Install and run
 
-Install Rust with rustup and a C compiler/linker, then run from this checkout:
-
-```sh
-cargo run --locked
-```
-
-To install the executable on your Cargo `PATH`:
+From the checkout, run **as your own user**, not with `sudo`:
 
 ```sh
-cargo install --locked --path .
-filentui
+./install.sh
 ```
 
-The first build fetches the pinned Filen Rust SDK, its dependencies, and the nightly compiler the SDK requires. Sign in **in the terminal** using your Filen email and password; if requested, enter your two-factor code. Passwords and codes are hidden. The app does not read your Filen CLI config, export credentials, or persist a login. You sign in again next time.
+The installer builds the release binary with the project’s pinned nightly Rust compiler and `Cargo.lock`, installs it at `~/.local/bin/filentui`, and adds that directory to `PATH` for supported shells, including Bash, Zsh and Fish. Open a new terminal and run `filentui`, or start it immediately with `~/.local/bin/filentui`. Run the installer again after updating the checkout.
+
+The first build needs internet access for Rust and the pinned SDK. The installer asks before bootstrapping rustup or installing missing system build tools through pacman, apt-get, or dnf. `./install.sh --help` lists the non-interactive options; use `--no-modify-path` to leave shell startup files untouched. Already have rustup and a C compiler? `cargo run --locked` still runs directly from the checkout.
+
+## Sign in
+
+Sign in **in the terminal** with your Filen email, password, and two-factor code if requested. Passwords and codes are hidden. This is separate from the Filen CLI’s saved login.
+
+**Remember me is off by default.** After sign-in, press **Enter** for this run only or choose **1**, **2**, **3**, or **4** weeks. The app stores the Filen session (including the keys needed to read your drive) in your Linux desktop keyring, never your password or two-factor code. Use it only on a trusted machine. You can sign in normally without a keyring; there is no plaintext fallback.
+
+The deadline is fixed when you choose it. Opening the app does not extend it: the first launch at or after expiry requires sign-in again. To forget the session on this machine sooner, run `filentui --forget-login`. This does not revoke sessions on Filen or affect the separate Filen CLI.
 
 Optional tools, only needed for their respective actions:
 
+- `/usr/bin/secret-tool` (libsecret) and an unlocked desktop Secret Service such as GNOME Keyring — save and restore a remembered login.
 - `yazi` — select local files and folders for upload.
 - `xdg-open` — open a verified local file in your desktop viewer.
 - `magick` (ImageMagick) and `pdftoppm` (Poppler) — local image and first-page PDF previews. Inline images are enabled in direct Kitty, Ghostty, and Rex terminals. Elsewhere the details pane still works. Preview inputs are limited to 64 MiB and rendering is time-limited.
@@ -54,7 +58,7 @@ The **Shared** tabs list direct shares with Filen users, not public links. Enter
 
 ## What the checkmark means
 
-`✓ Matches` means the local file matched the **last checked remote revision**. When Filen supplies a whole-file BLAKE3 hash, the app compares it with the actual local contents, not just size or timestamps. For a revision without a comparable hash, a completed download establishes a reference. Only that revision’s digest is cached under `$XDG_STATE_HOME/filen-tui/` (normally `~/.local/state/filen-tui/`); no credentials or file paths go there. If private storage is unavailable, this evidence lasts only for the session. A copy with no comparison evidence is **Unverified**, not different. Revisiting a directory or pressing `r` rechecks its direct entries in the background. Use `V` for an explicit folder check; opening a large drive doesn't scan the whole tree.
+`✓ Matches` means the local file matched the **last checked remote revision**. When Filen supplies a whole-file BLAKE3 hash, the app compares it with the actual local contents, not just size or timestamps. For a revision without a comparable hash, a completed download establishes a reference. Only a revision-bound digest is cached as verification evidence under `$XDG_STATE_HOME/filen-tui/` (normally `~/.local/state/filen-tui/`); no credentials or file paths go there. If private storage is unavailable, this evidence lasts only for the session. A copy with no comparison evidence is **Unverified**, not different. Revisiting a directory or pressing `r` rechecks its direct entries in the background. Use `V` for an explicit folder check; opening a large drive doesn't scan the whole tree.
 
 A folder earns `✓` when every remote descendant, including empty subfolders, is present and verified locally. Extra local files are fine. Folder transfers merge, never mirror-delete. Cancelling keeps completed files. Incomplete downloads are staged separately; a size or hash failure never replaces the previous file. Transfers refuse symlinks and special files rather than following them outside the selected tree.
 
@@ -66,6 +70,7 @@ Remote replacements are checked against the exact revision and coordinated using
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
+python3 tests/test_installer.py
 ```
 
 Tests use temporary directories, synthetic images/PDFs, and an in-memory Filen substitute for transfer scenarios. They don't sign into an account. See `docs/design.md` for the agreed workflows.

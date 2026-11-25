@@ -1,4 +1,5 @@
 //! Keep SDK keys behind the adapter; the UI gets metadata and opaque shared-folder handles.
+mod session;
 pub mod shares;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use filen_sdk_rs::{
@@ -16,6 +17,7 @@ use filen_sdk_rs::{
     io::client_impl::IoSharedClientExt,
 };
 use futures_util::io::{AsyncReadExt, AsyncWriteExt};
+pub use session::forget_login;
 use std::{
     io::{self, IsTerminal, Write},
     path::Path,
@@ -167,12 +169,35 @@ fn sdk_error(e: filen_sdk_rs::Error) -> anyhow::Error {
     anyhow!("Filen: {:?}", e.kind())
 }
 
-/// Prompts before entering raw mode. No passwords, session exports, or API keys are persisted.
+/// Prompts before entering raw mode. Remembering a login is always opt-in.
 pub async fn login() -> Result<Remote> {
     ensure!(
         io::stdin().is_terminal(),
         "interactive terminal required to sign in"
     );
+    let client = UnauthClient::from_config(ClientConfig::default()).map_err(sdk_error)?;
+    let keyring = session::Keyring::desktop();
+    let restored = match &keyring {
+        Some(store) => store.restore(&client).await,
+        None => None,
+    };
+    let session = match restored {
+        Some(session) => session,
+        None => {
+            let session = manual_login(&client).await?;
+            if let Some(store) = keyring {
+                store.offer(&session);
+            }
+            session
+        }
+    };
+    Ok(Remote {
+        client: Arc::new(session),
+        writing: Arc::default(),
+    })
+}
+
+async fn manual_login(client: &UnauthClient) -> Result<Client> {
     eprint!("Filen email: ");
     io::stderr().flush()?;
     let mut email = String::new();
@@ -181,8 +206,7 @@ pub async fn login() -> Result<Remote> {
     ensure!(!email.is_empty(), "email is required");
     let password = Zeroizing::new(rpassword::prompt_password("Password: ")?);
     ensure!(!password.is_empty(), "password is required");
-    let client = UnauthClient::from_config(ClientConfig::default()).map_err(sdk_error)?;
-    let session = match client.login(email.clone(), &password, "XXXXXX").await {
+    match client.login(email.clone(), &password, "XXXXXX").await {
         Err(e) if matches!(e.kind(), ErrorKind::Enter2fa | ErrorKind::Wrong2fa) => {
             let code = Zeroizing::new(rpassword::prompt_password("Two-factor code: ")?);
             ensure!(!code.trim().is_empty(), "two-factor code is required");
@@ -190,11 +214,7 @@ pub async fn login() -> Result<Remote> {
         }
         result => result,
     }
-    .map_err(sdk_error)?;
-    Ok(Remote {
-        client: Arc::new(session),
-        writing: Arc::default(),
-    })
+    .map_err(sdk_error)
 }
 
 impl Remote {

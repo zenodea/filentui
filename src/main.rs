@@ -30,7 +30,7 @@ use tokio::{
     task::JoinHandle,
 };
 
-const HELP: &str = "filentui — browse your Filen drive\n\nUsage: filentui\n       filentui --help | --version\n\nSign in interactively. No password or token is accepted on the command line.\nDownloads go to ~/Filen/ and preserve the remote folder structure.";
+const HELP: &str = "filentui — browse your Filen drive\n\nUsage: filentui\n       filentui --forget-login\n       filentui --help | --version\n\nUse --forget-login to remove the remembered login from your desktop keyring.\nSign in interactively. No password or token is accepted on the command line.\nDownloads go to ~/Filen/ and preserve the remote folder structure.";
 
 enum StorageState {
     Loading,
@@ -404,6 +404,11 @@ async fn main() -> Result<()> {
         }
         if args.len() == 1 && (args[0] == "--version" || args[0] == "-V") {
             println!("filentui {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        if args.len() == 1 && args[0] == "--forget-login" {
+            filen_tui::remote::forget_login()?;
+            println!("No remembered filentui login remains in this desktop keyring.");
             return Ok(());
         }
         bail!("unknown argument; use --help");
