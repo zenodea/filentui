@@ -40,7 +40,7 @@ Optional tools, only needed for their respective actions:
 | `i` | Toggle **More details** (also clickable); `Esc` closes it |
 | `o` / `p` | Open externally / preview. If the local copy isn't verified, explicitly confirm a download first |
 | `r` / `V` | Refresh the listing and storage usage / verify the highlighted entry, including a folder’s descendants |
-| `1` / `2` | Files / Queue. `Tab` switches between them. |
+| `1` / `2` | Files / Downloads. `Tab` switches between them. |
 | `3` / `4` | Shared with me / Shared with others. You can also click any tab label. |
 | `h` / `?`, `q` | Help / quit |
 
@@ -48,7 +48,7 @@ In **Files**, the sidebar shows account capacity, including space used by versio
 
 The **Shared** tabs list direct shares with Filen users, not public links. Enter folders, inspect files with `i`, or press `r` to refresh. They’re browse-only: no transfers, creating shares, or revoking access from those tabs.
 
-In **Queue**, `Space` expands a job, `Enter` resolves a conflict or expands, and `x` cancels a job or removes a finished row. A conflict releases the transfer slot so other ready jobs can proceed. `Enter` defaults to **Keep local** for downloads or **Skip** for uploads. Use uppercase `R` to explicitly replace, or `n` to enter another upload name. The queue is session-only. Quitting with unfinished work requires confirmation.
+**Downloads** tracks both downloads (`↓`) and uploads (`↑`). In this tab, `Space` expands a job, `Enter` resolves a conflict or expands, and `x` cancels a job or removes a finished row. A conflict releases the transfer slot so other ready jobs can proceed. `Enter` defaults to **Keep local** for downloads or **Skip** for uploads. Use uppercase `R` to explicitly replace, or `n` to enter another upload name. The queue is session-only. Quitting with unfinished work requires confirmation.
 
 ## What the checkmark means
 

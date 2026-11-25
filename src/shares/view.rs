@@ -9,7 +9,7 @@ use ratatui::{
     widgets::{Block, Borders, Paragraph, Row as TableRow, Table, Wrap},
 };
 
-pub const HELP: &str = "↑/↓ or j/k    Move selection · PgUp/PgDn page\nEnter/→       Browse folder or inspect file\n←/Backspace   Parent folder\ni / r         Item details / refresh\n1/2           Files / Queue\n3/4           Shared with me / Shared with others\n\nBoth share views are read-only. Downloads, uploads, previews and changes to sharing are unavailable here.\n\nPress any key to return.";
+pub const HELP: &str = "↑/↓ or j/k    Move selection · PgUp/PgDn page\nEnter/→       Browse folder or inspect file\n←/Backspace   Parent folder\ni / r         Item details / refresh\n1/2           Files / Downloads\n3/4           Shared with me / Shared with others\n\nBoth share views are read-only. Downloads, uploads, previews and changes to sharing are unavailable here.\n\nPress any key to return.";
 
 pub fn draw(
     f: &mut Frame,

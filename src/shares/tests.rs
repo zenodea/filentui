@@ -79,7 +79,7 @@ async fn both_share_tabs_are_discoverable_at_minimum_width() {
         press(&mut app, KeyCode::Char(key));
         let view = screen(&mut app, 25);
         let header = view.lines().next().unwrap();
-        for label in ["1 Files", "2 Q", "3 In", "4 Out"] {
+        for label in ["1 Files", "2 ↓", "3 In", "4 Out"] {
             assert!(header.contains(label), "{header}");
         }
         assert!(view.contains(title), "{view}");
@@ -98,7 +98,7 @@ async fn rendered_tab_labels_are_mouse_targets_after_resize() {
             ('3', Tab::Shares(Direction::Incoming)),
             ('4', Tab::Shares(Direction::Outgoing)),
         ] {
-            let x = header.find(digit).unwrap() as u16;
+            let x = header.chars().position(|c| c == digit).unwrap() as u16;
             assert!(app.hit.tab_at(x, 0) == Some(tab));
             assert!(app.hit.tab_at(x, 1).is_none());
         }

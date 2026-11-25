@@ -60,7 +60,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let mut tabs = vec![brand];
     for (tab, label) in [
         (Tab::Files, if compact { "1 Files" } else { " 1 Files " }),
-        (Tab::Queue, if compact { " 2 Q" } else { " 2 Queue " }),
+        (Tab::Queue, if compact { " 2 ↓" } else { " 2 Downloads " }),
         (
             Tab::Shares(Direction::Incoming),
             if short {
@@ -185,10 +185,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 "r / V         Refresh list and storage / verify file or folder\n",
                 "s             Sort by name / most recent\n",
                 "f / F         Toggle favourite / filter this folder’s favourites\n",
-                "1/2 · Tab     Files / Queue\n",
+                "1/2 · Tab     Files / Downloads\n",
                 "3/4           Shared with me / Shared with others (browse only)\n",
-                "Queue: Enter  Resolve conflict or expand job\n",
-                "Queue: Space  Expand job     x cancel/remove\n",
+                "Downloads     Enter resolves conflicts or expands a job\n",
+                "              Space expands a job; x cancels/removes\n",
                 "q             Quit\n\nPress any key to return.",
             ),
         );
@@ -198,7 +198,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 fn queue_view(f: &mut Frame, app: &mut App, area: Rect) {
     let block = Block::default()
         .borders(Borders::ALL)
-        .title(" Transfer queue ");
+        .title(" Downloads ");
     let inner = block.inner(area);
     f.render_widget(block, area);
     app.hit.rows = inner;
