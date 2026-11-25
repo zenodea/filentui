@@ -7,8 +7,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::remote::{Entry, Remote};
 use anyhow::Result;
-use filen_tui::remote::{Entry, Remote};
 use futures_util::FutureExt;
 use tokio::{sync::mpsc, task::JoinHandle};
 use tokio_util::sync::CancellationToken;

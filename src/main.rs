@@ -1,14 +1,24 @@
 mod browser;
+#[cfg(test)]
+mod browser_tests;
+mod preview;
+mod queue;
 mod terminal;
+mod transfer;
 mod view;
+mod work;
 
 use anyhow::{Context, Result, bail};
 use browser::{Browser, prepare, visible};
+#[cfg(test)]
+use browser_tests::offline as remote;
 use crossterm::event::{
     self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
 };
-use filen_tui::remote::{self, Entry, Remote};
+#[cfg(not(test))]
+use filen_tui::remote;
 use ratatui::layout::Rect;
+use remote::{Entry, Remote};
 use std::{io::IsTerminal, time::Duration};
 use terminal::Session;
 use tokio::{
@@ -20,6 +30,15 @@ const HELP: &str = "filen-tui — browse your Filen drive\n\nUsage: filen-tui\n 
 
 enum Message {
     Listing(u64, Result<Vec<Entry>>),
+    Checked(u64, String, Result<transfer::Status>, bool),
+    Inspected(u64, Entry, Result<transfer::Status>),
+    Use(
+        work::Intent,
+        Entry,
+        std::path::PathBuf,
+        Result<transfer::Status>,
+        bool,
+    ),
 }
 struct App {
     remote: Remote,
@@ -31,11 +50,13 @@ struct App {
     help: bool,
     status: String,
     hit: view::Hit,
+    work: work::Work,
 }
 impl App {
-    fn new(remote: Remote) -> Self {
+    fn new(remote: Remote, home: std::path::PathBuf) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
         Self {
+            work: work::Work::new(remote.clone(), home),
             browser: Browser::new(remote.root()),
             remote,
             tx,
@@ -51,6 +72,7 @@ impl App {
         if let Some(old) = self.listing.take() {
             old.abort();
         }
+        self.work.stop_checks();
         let generation = self.browser.refresh();
         let (remote, folder, tx) = (
             self.remote.clone(),
@@ -64,40 +86,76 @@ impl App {
     }
     fn messages(&mut self) -> bool {
         let mut dirty = false;
-        while let Ok(msg) = self.rx.try_recv() {
+        for _ in 0..256 {
+            let Ok(msg) = self.rx.try_recv() else {
+                break;
+            };
             match msg {
                 Message::Listing(g, result) if g == self.browser.generation => {
                     self.browser.loading = false;
                     match result {
                         Ok(files) => {
                             self.browser.install(files);
-                            self.status = String::new();
+                            if self.status.starts_with("List failed:") {
+                                self.status.clear();
+                            }
+                            self.start_checks();
                         }
                         Err(e) => {
                             self.status =
                                 format!("List failed: {} · r to retry", visible(&e.to_string()))
                         }
                     }
-                    dirty = true;
                 }
-                _ => {}
+                Message::Checked(g, id, result, tree) if g == self.browser.generation => {
+                    self.show_check(id, result, tree)
+                }
+                Message::Inspected(g, entry, result) if g == self.browser.generation => {
+                    let ok = result.is_ok();
+                    self.show_check(entry.id.clone(), result, entry.is_dir);
+                    if ok {
+                        self.status = format!(
+                            "{}: {}",
+                            visible(&entry.name),
+                            self.browser.marks[&entry.id]
+                        );
+                    }
+                }
+                Message::Use(intent, entry, path, result, may_download) => {
+                    self.use_checked(intent, entry, path, result, may_download)
+                }
+                _ => continue,
             }
+            dirty = true;
         }
-        dirty
+        dirty | self.work_tick()
     }
     fn key(&mut self, key: KeyEvent) -> bool {
         if key.kind == KeyEventKind::Release {
             return true;
         }
+        if self.work.dialog.is_some() {
+            return self.dialog_key(key.code);
+        }
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
-            return false;
+            return self.ask_quit();
         }
         if self.help {
             self.help = false;
             return true;
         }
         match key.code {
-            KeyCode::Char('q') => return false,
+            KeyCode::Char('q') => return self.ask_quit(),
+            KeyCode::Tab | KeyCode::BackTab => self.work.queue_view = !self.work.queue_view,
+            KeyCode::Char('1') => self.work.queue_view = false,
+            KeyCode::Char('2') => self.work.queue_view = true,
+            KeyCode::Char('h' | '?') if self.work.queue_view => self.help = true,
+            code if self.work.queue_view => self.queue_key(code),
+            KeyCode::Char('u') => self.work.pick = true,
+            KeyCode::Char('d') => self.queue_selected(),
+            KeyCode::Char('v') => self.verify_selected(),
+            KeyCode::Char('o') => self.use_selected(work::Intent::Open),
+            KeyCode::Char('p') => self.use_selected(work::Intent::Preview),
             KeyCode::Char('?') | KeyCode::Char('h') => self.help = true,
             KeyCode::Char('i') => self.details = !self.details,
             KeyCode::Char('r') => self.list(),
@@ -131,26 +189,71 @@ impl App {
         self.list();
         let mut dirty = true;
         loop {
+            if self.work.pick {
+                self.work.pick = false;
+                self.work.graphics.clear(&mut std::io::stdout())?;
+                drop(session);
+                // Yazi owns the terminal, not the transfer scheduler. Keep servicing completions.
+                let (tx, rx) = std::sync::mpsc::channel();
+                let start = self.work.home.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(preview::pick_yazi(&start));
+                });
+                let picked = loop {
+                    match rx.recv_timeout(Duration::from_millis(50)) {
+                        Ok(result) => break result,
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                            self.work_tick();
+                        }
+                        Err(_) => break Err(std::io::Error::other("file picker stopped")),
+                    }
+                };
+                session = Session::enter()?;
+                self.picked(picked);
+                dirty = true;
+            }
             dirty |= self.messages();
+            dirty |= self.update_preview();
             if dirty {
                 session.screen.draw(|f| view::draw(f, self))?;
+                self.paint_preview()?;
                 dirty = false;
             }
             // poll wakes immediately for input; the timeout bounds background result latency only.
             if !event::poll(Duration::from_millis(33))? {
                 continue;
             }
-            for _ in 0..64 {
+            for index in 0..64 {
+                if self.work.pick || (index > 0 && !event::poll(Duration::ZERO)?) {
+                    break;
+                }
                 match event::read()? {
                     Event::Key(key) => {
                         if !self.key(key) {
+                            self.work.graphics.clear(&mut std::io::stdout())?;
                             return Ok(());
                         }
                         dirty = true;
                     }
                     Event::Resize(_, _) => dirty = true,
-                    Event::Mouse(m) if !self.help => {
+                    Event::Mouse(m) if !self.help && self.work.dialog.is_none() => {
                         match m.kind {
+                            MouseEventKind::ScrollUp if self.work.queue_view => self.qstep(-3),
+                            MouseEventKind::ScrollDown if self.work.queue_view => self.qstep(3),
+                            MouseEventKind::Down(MouseButton::Left)
+                                if self.work.queue_view
+                                    && contains(self.hit.rows, m.column, m.row) =>
+                            {
+                                self.work.qcursor =
+                                    self.work.qoffset + (m.row - self.hit.rows.y) as usize
+                            }
+                            MouseEventKind::Down(MouseButton::Left)
+                                if self.work.queue_view
+                                    && contains(self.hit.details, m.column, m.row) =>
+                            {
+                                self.work.queue_view = false
+                            }
+                            _ if self.work.queue_view => continue,
                             MouseEventKind::ScrollUp => self.browser.step(-3),
                             MouseEventKind::ScrollDown => self.browser.step(3),
                             MouseEventKind::Down(MouseButton::Left)
@@ -172,9 +275,6 @@ impl App {
                         dirty = true;
                     }
                     _ => {}
-                }
-                if !event::poll(Duration::ZERO)? {
-                    break;
                 }
             }
         }
@@ -201,6 +301,11 @@ async fn main() -> Result<()> {
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         bail!("filen-tui needs an interactive terminal");
     }
+    let home = std::env::home_dir().context("no home directory for downloads")?;
     let remote = remote::login().await.context("Filen sign-in failed")?;
-    App::new(remote).run()
+    let mut app = App::new(remote, home);
+    let result = app.run();
+    app.work.queue.shutdown().await;
+    app.remote.shutdown().await;
+    result
 }

@@ -44,7 +44,23 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(
         Line::from(vec![
             caption(" FILEN "),
-            Span::raw("  Files   "),
+            Span::styled(
+                " 1 Files ",
+                if app.work.queue_view {
+                    dim()
+                } else {
+                    focused()
+                },
+            ),
+            Span::styled(
+                " 2 Queue ",
+                if app.work.queue_view {
+                    focused()
+                } else {
+                    dim()
+                },
+            ),
+            Span::raw("  "),
             Span::styled(app.browser.breadcrumb(), dim()),
         ]),
         top,
@@ -58,11 +74,15 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     } else {
         (body, Rect::default())
     };
-    if files.width > 0 {
-        file_list(f, app, files);
-    }
-    if side.width > 0 {
-        details(f, app, side);
+    if app.work.queue_view {
+        queue_view(f, app, body);
+    } else {
+        if files.width > 0 {
+            file_list(f, app, files);
+        }
+        if side.width > 0 {
+            details(f, app, side);
+        }
     }
     let status_text = if app.browser.loading {
         "Loading folder…"
@@ -72,29 +92,85 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         &app.status
     };
     f.render_widget(
-        Paragraph::new(Line::from(vec![caption(" › "), Span::raw(status_text)])),
+        Paragraph::new(Line::from(vec![
+            caption(" › "),
+            Span::raw(if app.work.queue.busy() {
+                format!("{}  ·  {}", app.work.queue.summary(), status_text)
+            } else {
+                status_text.to_owned()
+            }),
+        ])),
         status,
     );
     let [keys, details] =
         Layout::horizontal([Constraint::Fill(1), Constraint::Length(17)]).areas(foot);
     f.render_widget(
-        Paragraph::new(" ↑↓ move  Enter open  ← back  r refresh  h help  q quit").style(dim()),
+        Paragraph::new(if app.work.queue_view {
+            " ↑↓ move  Enter resolve/expand  x cancel  Tab files  h help"
+        } else {
+            " ↑↓ move  d download  u upload  Tab queue  h help"
+        })
+        .style(dim()),
         keys,
     );
     f.render_widget(
-        Paragraph::new("[i More details]").style(Style::default().fg(ACCENT)),
+        Paragraph::new(if app.work.queue_view {
+            "[Tab Files]"
+        } else {
+            "[i More details]"
+        })
+        .style(Style::default().fg(ACCENT)),
         details,
     );
     app.hit.details = details;
-    if app.help {
+    if let Some((title, body)) = app.dialog_text() {
+        popup(f, title, &body);
+    } else if app.help {
         popup(
             f,
             " Help ",
-            "↑/↓ or j/k   Move selection\nEnter/→       Enter folder or inspect file\n←/Backspace   Parent folder\ni             More details\nr             Refresh folder\nq             Quit\n\nPress any key to return.",
+            "↑/↓ or j/k   Move selection · PgUp/PgDn page\nEnter/→       Enter folder or inspect file\n←/Backspace   Parent folder\nd / u         Download selection / upload with Yazi\ni / p / o     More details / preview / open externally\nr / v         Refresh listing / verify selected tree\nTab or 1/2    Switch between Files and Queue\nQueue: Enter  Resolve conflict or expand job\nQueue: Space  Expand job     x cancel/remove\nq             Quit\n\nPress any key to return.",
         );
     }
 }
 
+fn queue_view(f: &mut Frame, app: &mut App, area: Rect) {
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(" Transfer queue ");
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    app.hit.rows = inner;
+    let rows = app.work.queue.rows();
+    app.work.qcursor = app.work.qcursor.min(rows.len().saturating_sub(1));
+    app.work.qoffset = scroll(app.work.qoffset, app.work.qcursor, inner.height as usize);
+    if rows.is_empty() {
+        f.render_widget(
+            Paragraph::new(" No transfers yet. Press Tab, then d to download or u to upload.")
+                .wrap(Wrap { trim: false })
+                .style(dim()),
+            inner,
+        );
+        return;
+    }
+    let lines = rows
+        .into_iter()
+        .enumerate()
+        .skip(app.work.qoffset)
+        .take(inner.height as usize)
+        .map(|(i, r)| {
+            Line::styled(
+                r.text,
+                if i == app.work.qcursor {
+                    focused()
+                } else {
+                    Style::default()
+                },
+            )
+        })
+        .collect::<Vec<_>>();
+    f.render_widget(Paragraph::new(lines), inner);
+}
 fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
     let block = Block::default()
         .borders(Borders::ALL)
@@ -128,7 +204,12 @@ fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
                 visible(&e.name),
                 if e.is_dir { "/" } else { "" }
             );
-            let status = app.browser.marks.get(&e.id).copied().unwrap_or("");
+            let status = app
+                .work
+                .queue
+                .badge(&e.id)
+                .or_else(|| app.browser.marks.get(&e.id).copied())
+                .unwrap_or("…");
             Row::new([
                 name,
                 if e.is_dir {
@@ -191,7 +272,7 @@ fn details(f: &mut Frame, app: &mut App, area: Rect) {
     let inner = block.inner(area);
     f.render_widget(block, area);
     if let Some(e) = app.browser.selected() {
-        let info = vec![
+        let mut info = vec![
             Line::styled(
                 visible(&e.name),
                 Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
@@ -211,18 +292,79 @@ fn details(f: &mut Frame, app: &mut App, area: Rect) {
                     .unwrap_or("Not checked")
             )),
         ];
-        let [text, image] =
-            Layout::vertical([Constraint::Length(6), Constraint::Fill(1)]).areas(inner);
-        f.render_widget(Paragraph::new(info).wrap(Wrap { trim: false }), text);
         if app.details {
+            let path = app.browser.relative().join(&e.name);
+            info.push(Line::raw(format!(
+                "Path: ~/Filen/{}",
+                visible(&path.to_string_lossy())
+            )));
+            if !e.is_dir {
+                info.push(Line::raw(format!("Revision: {}", visible(&e.id))));
+            }
+            if let Some(hash) = &e.hash {
+                info.push(Line::raw(format!("BLAKE3: {}", visible(hash))));
+            }
+        }
+        let height = info
+            .iter()
+            .map(|line| {
+                line.width()
+                    .div_ceil(usize::from(inner.width.max(1)))
+                    .max(1)
+            })
+            .sum::<usize>()
+            + 1;
+        let [text, image] = Layout::vertical([
+            Constraint::Length(height.min(usize::from(inner.height.saturating_sub(2))) as u16),
+            Constraint::Fill(1),
+        ])
+        .areas(inner);
+        f.render_widget(Paragraph::new(info).wrap(Wrap { trim: false }), text);
+        if app.details && !e.is_dir {
             app.hit.image = image;
+            let text = if !app.work.preview_note.is_empty() {
+                app.work.preview_note.as_str()
+            } else if !app.work.kitty
+                || !crate::preview::is_previewable(std::path::Path::new(&e.name))
+            {
+                "o Open externally"
+            } else if app.browser.marks.get(&e.id) != Some(&crate::work::MATCH) {
+                "p Download & preview  ·  o Open"
+            } else {
+                ""
+            };
+            f.render_widget(
+                Paragraph::new(text).wrap(Wrap { trim: false }).style(dim()),
+                image,
+            );
+        } else {
+            let text = app.work.queue.detail(&e.id).unwrap_or_else(|| {
+                if e.is_dir {
+                    "v Verify entire folder".into()
+                } else {
+                    "i More details   o Open".into()
+                }
+            });
+            f.render_widget(
+                Paragraph::new(text).wrap(Wrap { trim: false }).style(dim()),
+                image,
+            );
         }
     }
 }
 pub fn popup(f: &mut Frame, title: &str, body: &str) {
     let area = f.area();
     let width = area.width.saturating_sub(2).min(68);
-    let height = (body.lines().count() as u16 + 5).min(area.height);
+    let wrapped = body
+        .lines()
+        .map(|s| {
+            Line::raw(s)
+                .width()
+                .div_ceil(usize::from(width.saturating_sub(2).max(1)))
+                .max(1)
+        })
+        .sum::<usize>();
+    let height = (wrapped + 4).min(usize::from(area.height)) as u16;
     let r = Rect::new(
         area.x + (area.width - width) / 2,
         area.y + (area.height - height) / 2,
