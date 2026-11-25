@@ -27,7 +27,8 @@ The deadline is fixed when you choose it. Opening the app does not extend it: th
 Optional tools, only needed for their respective actions:
 
 - `/usr/bin/secret-tool` (libsecret) and an unlocked desktop Secret Service such as GNOME Keyring — save and restore a remembered login.
-- `yazi` — select local files and folders for upload, or reveal an existing download with `O`.
+- `yazi` — select local files and folders for upload, or reveal an existing download or local note with `O`.
+- `wl-copy` (Wayland, from `wl-clipboard`) or `xclip` / `xsel` (X11) — copy note text to the desktop clipboard. Duplicating in Filen does not need a clipboard helper.
 - `xdg-open` — open a verified local file in your desktop viewer.
 - `magick` (ImageMagick) and `pdftoppm` (Poppler) — local image and first-page PDF previews. Inline images are enabled in direct Kitty, Ghostty, and Rex terminals. Elsewhere the details pane still works. Preview inputs are limited to 64 MiB and rendering is time-limited.
 
@@ -36,7 +37,7 @@ Optional tools, only needed for their respective actions:
 | Key | Files view |
 | --- | --- |
 | `↑` / `↓` or `k` / `j` | Move; `PgUp` / `PgDn` page, `g` / `G` jump to the ends |
-| `Ctrl+U` / `Ctrl+D` | Jump half a screen up / down in Files, Downloads, or either Shared tab; keeps marked rows unchanged |
+| `Ctrl+U` / `Ctrl+D` | Jump half a screen up / down in any list or the note reader; keeps marked rows unchanged |
 | `Enter` / `→` | Enter a folder or inspect a file |
 | `←` / `Backspace` | Return to the parent, restoring the selected row |
 | `v`, then `v` / `Space` | Enter select mode, then mark or unmark rows. Move with the normal navigation keys; `Esc` clears all marks. |
@@ -50,6 +51,7 @@ Optional tools, only needed for their respective actions:
 | `r` / `V` | Refresh the listing and storage usage / verify the highlighted entry, including a folder’s descendants |
 | `1` / `2` | Files / Downloads. `Tab` switches between them. |
 | `3` / `4` | Shared with me / Shared with others. You can also click any tab label. |
+| `5` | Filen Notes |
 | `h` / `?`, `q` | Help / quit |
 
 In **Files**, the sidebar shows account capacity, including space used by versions and unfinished uploads, below the selected item. Short terminals show a smaller gauge; narrow terminals show a storage summary in More details (`i`). Usage comes from Filen at launch and on `r`, not from scanning your files. `[*]` means marked for an action, `♥` means favourite, and `✓` means verified locally. Filtering never queues a hidden row.
@@ -59,6 +61,23 @@ In **Files**, the sidebar shows account capacity, including space used by versio
 The **Shared** tabs list direct shares with Filen users, not public links. Enter folders, inspect files with `i`, or press `r` to refresh. They’re browse-only: no transfers, creating shares, or revoking access from those tabs.
 
 **Downloads** tracks both downloads (`↓`) and uploads (`↑`). In this tab, `Space` expands a job, `Enter` resolves a conflict or expands, and `x` cancels a job or removes a finished row. A conflict releases the transfer slot so other ready jobs can proceed. `Enter` defaults to **Keep local** for downloads or **Skip** for uploads. Use uppercase `R` to explicitly replace, or `n` to enter another upload name. The queue is session-only. Quitting with unfinished work requires confirmation.
+
+## Filen Notes (`5`)
+
+The Notes tab lists your active Filen notes, most recently edited first. It doesn't create a local copy unless you ask.
+
+| Key | In Notes |
+| --- | --- |
+| `n` | Enter a title, then press `Enter` to create an empty note on Filen and start writing. `Esc` cancels before creation. |
+| `Enter` / `e` | Read / edit the selected note. In the reader, `Esc` returns to the list. |
+| `Ctrl+S` | Save the body to Filen. `Esc` leaves the editor and asks before discarding changes. |
+| `c` / `D` | Copy the full text to your clipboard / create an independent copy on Filen with the same title and a new ID. `Ctrl+Y` copies an unsaved draft in the editor. |
+| `d` / `O` | Add a local plaintext copy / reveal that copy in your file manager. |
+| `r` | Refresh the list and recheck local copies, or reload the open note. |
+
+**A note earns `✓ Matches` only when its local bytes match the Filen body at the last check.** Local copies live at `~/Filen Notes/<note-id>.txt`, outside the drive mirror. The ID keeps notes with identical titles separate. `Different` means the bytes differ; `d` keeps the existing file. To get a fresh copy, move the existing file aside, then press `d`. Cloud edits never silently update the local file, and local edits are never automatically uploaded. Listing notes checks only those with a local copy; highlighting a remote-only note does not fetch its body.
+
+You can edit personal text, Markdown, and code notes. Rich text and checklists show their stored source; these and collaborative notes are read-only here. Saving checks that the original body hasn't changed on Filen. If a save fails, the draft stays in the editor: use `Ctrl+Y` to keep it before reloading. Filen’s write lock coordinates clients that use it; it is not an atomic conditional save against other clients. Copying to the desktop clipboard or saving a local file explicitly takes plaintext outside Filen’s encryption.
 
 ## What the checkmark means
 

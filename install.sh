@@ -136,7 +136,12 @@ if $modify_path; then
 fi
 
 optional() { has "$1" || printf 'Optional: %s for %s — install %s.\n' "$1" "$2" "$3"; }
-optional yazi 'upload selection' 'yazi (if not packaged: https://yazi-rs.github.io/docs/installation/)'
+if [[ -n ${WAYLAND_DISPLAY:-} ]]; then
+    optional wl-copy 'copying note text' 'wl-clipboard'
+elif [[ -n ${DISPLAY:-} ]] && ! has xsel; then
+    optional xclip 'copying note text' 'xclip or xsel'
+fi
+optional yazi 'upload selection and revealing local copies' 'yazi (if not packaged: https://yazi-rs.github.io/docs/installation/)'
 optional xdg-open 'desktop opening' 'xdg-utils'
 optional magick 'image previews' 'ImageMagick 7 (imagemagick on Arch/Debian, ImageMagick on Fedora; v6 lacks magick)'
 optional pdftoppm 'PDF previews' 'poppler (Arch) or poppler-utils (Debian/Fedora)'
