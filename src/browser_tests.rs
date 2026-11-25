@@ -309,8 +309,8 @@ async fn bulk_download_uses_display_order_not_mark_order_or_cursor() {
     press(&mut app, KeyCode::Char('d'));
     let rows = app.work.queue.rows();
     assert_eq!(rows.len(), 2);
-    assert!(rows.get(0).unwrap().text.contains("Download album"));
-    assert!(rows.get(1).unwrap().text.contains("Download music"));
+    assert!(rows.get(0).unwrap().text.contains("↓ album"));
+    assert!(rows.get(1).unwrap().text.contains("↓ music"));
     assert!(app.status.contains("2 already queued"));
 }
 
@@ -346,8 +346,8 @@ async fn bulk_download_after_sort_and_filter_never_queues_a_hidden_row() {
     press(&mut app, KeyCode::Char('d'));
     let queued = app.work.queue.rows();
     assert_eq!(queued.len(), 2);
-    assert!(queued.get(0).unwrap().text.contains("Download c"));
-    assert!(queued.get(1).unwrap().text.contains("Download a"));
+    assert!(queued.get(0).unwrap().text.contains("↓ c"));
+    assert!(queued.get(1).unwrap().text.contains("↓ a"));
 }
 
 #[tokio::test]
@@ -385,15 +385,7 @@ async fn toggling_or_clearing_marks_is_not_verification_or_navigation() {
     assert_eq!(app.browser.folder().name, "folder");
     assert_eq!(app.browser.marks.get("id-one"), Some(&crate::work::MATCH));
     press(&mut app, KeyCode::Char('d'));
-    assert!(
-        app.work
-            .queue
-            .rows()
-            .get(0)
-            .unwrap()
-            .text
-            .contains("Download one")
-    );
+    assert!(app.work.queue.rows().get(0).unwrap().text.contains("↓ one"));
     app.work.stop_checks();
 }
 
@@ -626,6 +618,11 @@ async fn explicit_download_marks_the_right_file_while_browsing() {
     press(&mut app, KeyCode::End);
     press(&mut app, KeyCode::Char('d'));
     press(&mut app, KeyCode::Tab);
+    let compact = screen(&mut app, 25);
+    assert!(
+        compact.contains("↓ sample.txt") && compact.contains("Queued"),
+        "{compact}"
+    );
     let queue = screen(&mut app, 100);
     assert!(
         queue.contains("sample.txt") && queue.contains("Queued"),

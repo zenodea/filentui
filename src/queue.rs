@@ -117,7 +117,7 @@ impl Item {
         }
     }
 
-    fn title(&self) -> String {
+    fn title(&self, compact: bool) -> String {
         let name = self
             .key
             .local
@@ -125,10 +125,11 @@ impl Item {
             .unwrap_or(self.key.local.as_os_str());
         format!(
             "{} {}",
-            if self.key.upload {
-                "↑ Upload"
-            } else {
-                "↓ Download"
+            match (self.key.upload, compact) {
+                (true, true) => "↑",
+                (false, true) => "↓",
+                (true, false) => "↑ Upload",
+                (false, false) => "↓ Download",
             },
             visible(&name.to_string_lossy())
         )
@@ -324,7 +325,7 @@ impl<'a> IntoIterator for Rows<'a> {
         Box::new(lines.map(|(i, line)| {
             let (text, detail) = match line {
                 Line::Title => (
-                    format!("{} {}", if i.expanded { "▾" } else { "▸" }, i.title()),
+                    format!("{} {}", if i.expanded { "▾" } else { "▸" }, i.title(true)),
                     i.detail(),
                 ),
                 Line::Local => (
@@ -523,7 +524,7 @@ impl Queue {
         };
         format!(
             "{unfinished} pending{conflicts} · {} · {}",
-            item.title(),
+            item.title(false),
             item.detail()
         )
     }

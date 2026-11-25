@@ -303,6 +303,24 @@ fn queue_view(f: &mut Frame, app: &mut App, area: Rect) {
         );
         return;
     }
+    let narrow = inner.width < 52;
+    // On narrow terminals, put the cursor's status above the list instead of clipping filenames.
+    let (widths, headers) = if narrow {
+        let detail = rows
+            .get(app.work.qcursor)
+            .map(|r| r.detail)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Local path".into());
+        (
+            [Constraint::Fill(1), Constraint::Length(0)],
+            [detail, String::new()],
+        )
+    } else {
+        (
+            [Constraint::Percentage(48), Constraint::Fill(1)],
+            ["↓ Download / ↑ Upload".into(), "Status / progress".into()],
+        )
+    };
     let lines = rows
         .into_iter()
         .enumerate()
@@ -321,11 +339,10 @@ fn queue_view(f: &mut Frame, app: &mut App, area: Rect) {
                 Style::default()
             })
         });
-    let widths = [Constraint::Percentage(48), Constraint::Fill(1)];
     f.render_widget(
-        Table::new(lines, widths).column_spacing(2).header(
-            Row::new(["Transfer", "Status / progress"]).style(dim().add_modifier(Modifier::BOLD)),
-        ),
+        Table::new(lines, widths)
+            .column_spacing(if narrow { 0 } else { 2 })
+            .header(Row::new(headers).style(dim().add_modifier(Modifier::BOLD))),
         inner,
     );
 }
