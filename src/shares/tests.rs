@@ -73,6 +73,20 @@ async fn browsing_uses_the_share_handle_and_preserves_each_tab() {
 }
 
 #[tokio::test]
+async fn both_share_tabs_are_discoverable_at_minimum_width() {
+    let (_home, mut app) = app();
+    for (key, title) in [('3', "Shared with me"), ('4', "Shared with others")] {
+        press(&mut app, KeyCode::Char(key));
+        let view = screen(&mut app, 25);
+        let header = view.lines().next().unwrap();
+        for label in ["1 Files", "2 Q", "3 In", "4 Out"] {
+            assert!(header.contains(label), "{header}");
+        }
+        assert!(view.contains(title), "{view}");
+    }
+}
+
+#[tokio::test]
 async fn late_replies_never_change_the_current_folder_or_other_tabs() {
     let (_home, mut app) = app();
     let d = Direction::Incoming;
