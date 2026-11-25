@@ -672,6 +672,32 @@ async fn downloads_and_storage_share_a_bottom_row_and_mouse_focus_tracks_the_pan
 }
 
 #[tokio::test]
+async fn downloads_remain_reachable_below_narrow_details_at_minimum_height() {
+    let (home, mut app) = app();
+    app.browser
+        .install(prepare(vec![entry("file", false)]).unwrap());
+    app.work.queue.enqueue(
+        crate::queue::Job::download(entry("short.txt", false), home.path().join("Filen")).unwrap(),
+    );
+    press(&mut app, KeyCode::Char('i'));
+    let collapsed = screen_at(&mut app, 25, 7);
+    assert!(
+        collapsed.contains("Storage:") && collapsed.contains("Downloads:"),
+        "{collapsed}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let active = screen_at(&mut app, 25, 7);
+    assert!(
+        active.contains("short.txt") && active.contains("Queued"),
+        "{active}"
+    );
+    assert!(app.downloads_focus && app.details && app.hit.download_rows.height >= 1);
+    press(&mut app, KeyCode::Esc);
+    assert!(!app.downloads_focus && app.details);
+    assert!(screen_at(&mut app, 25, 7).contains("Storage:"));
+}
+
+#[tokio::test]
 async fn storage_handles_empty_unknown_full_and_small_screens() {
     let (_home, mut app) = app();
     app.browser.install(prepare(vec![]).unwrap());
