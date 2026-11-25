@@ -22,13 +22,20 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
+    time::Duration,
 };
 use tokio::sync::Mutex;
 use tokio_util::{
     compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt},
     sync::CancellationToken,
 };
+use unicode_normalization::UnicodeNormalization;
 use zeroize::Zeroizing;
+
+/// The SDK normalizes a new name to NFC before hashing its Unicode lowercase form.
+pub fn name_key(name: &str) -> String {
+    name.nfc().collect::<String>().to_lowercase()
+}
 
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -92,16 +99,41 @@ pub enum Collision {
 }
 
 impl Collision {
-    fn check(&self, file: Option<String>, directory: bool) -> Result<()> {
-        ensure!(!directory, "destination is a folder");
+    fn check(&self, entry: Option<&Entry>) -> Result<()> {
+        ensure!(!entry.is_some_and(|e| e.is_dir), "destination is a folder");
         match self {
-            Self::Fail => ensure!(file.is_none(), "destination file already exists"),
+            Self::Fail => ensure!(entry.is_none(), "destination file already exists"),
             Self::Replace(id) => ensure!(
-                file.as_ref() == Some(id),
+                entry.is_some_and(|e| e.id == *id),
                 "destination changed; refresh before replacing"
             ),
         }
         Ok(())
+    }
+}
+
+/// A legacy name hash may not agree with the decrypted name. A lone listed directory
+/// can still be reused by UUID without a write. For a file, require both views to agree:
+/// writing with today's hash cannot safely replace a file indexed under another hash.
+fn reconcile_destination(
+    name: &str,
+    entries: Vec<Entry>,
+    file: Option<String>,
+    dir: Option<String>,
+) -> Result<Option<Entry>> {
+    let key = name_key(name);
+    let mut matching = entries.into_iter().filter(|e| name_key(&e.name) == key);
+    let entry = matching.next();
+    ensure!(
+        matching.next().is_none(),
+        "multiple remote items have this destination name"
+    );
+    match (&entry, file, dir) {
+        (None, None, None) => Ok(None),
+        (Some(e), None, None) if e.is_dir => Ok(entry),
+        (Some(e), None, Some(id)) if e.is_dir && e.id == id => Ok(entry),
+        (Some(e), Some(id), None) if !e.is_dir && e.id == id => Ok(entry),
+        _ => bail!("Filen's name lookup and folder listing disagree; refusing to write"),
     }
 }
 
@@ -141,6 +173,12 @@ pub async fn login() -> Result<Remote> {
 }
 
 impl Remote {
+    /// Call after joining transfers so the SDK has a chance to release its drive leases.
+    pub async fn shutdown(&self) {
+        let _ = tokio::time::timeout(Duration::from_secs(5), self.client.wait_for_lock_releases())
+            .await;
+    }
+
     pub fn root(&self) -> Entry {
         Entry {
             id: self.client.root().uuid().to_string(),
@@ -163,16 +201,37 @@ impl Remote {
     }
 
     pub async fn list(&self, folder: &Entry) -> Result<Vec<Entry>> {
-        let parent = self.folder(folder).await?;
+        self.entries(&self.folder(folder).await?).await
+    }
+
+    async fn entries(&self, parent: &DirType<'_, Normal>) -> Result<Vec<Entry>> {
         let (dirs, files) = self
             .client
-            .list_dir(&parent, None::<&fn(u64, Option<u64>)>)
+            .list_dir(parent, None::<&fn(u64, Option<u64>)>)
             .await
             .map_err(sdk_error)?;
         dirs.iter()
             .map(Entry::directory)
             .chain(files.iter().map(Entry::file))
             .collect()
+    }
+
+    /// Read both views while the caller holds the drive-write lease.
+    async fn destination(&self, parent: &DirType<'_, Normal>, name: &str) -> Result<Option<Entry>> {
+        let lookups = async {
+            tokio::try_join!(
+                self.client.file_exists(name, parent),
+                self.client.dir_exists(parent, name)
+            )
+            .map_err(sdk_error)
+        };
+        let (entries, (file, dir)) = tokio::try_join!(self.entries(parent), lookups)?;
+        reconcile_destination(
+            name,
+            entries,
+            file.map(|id| id.to_string()),
+            dir.map(|id| id.to_string()),
+        )
     }
 
     /// Writes only into an existing empty regular staging file; the caller owns its cleanup
@@ -226,19 +285,30 @@ impl Remote {
     }
 
     /// Merge into an existing directory; never replace a file with a directory.
-    pub async fn mkdir(&self, parent: &Entry, name: &str) -> Result<Entry> {
-        let _serial = self.writing.lock().await;
-        let lease = self.client.lock_drive().await.map_err(sdk_error)?;
-        let dir = self.folder(parent).await?;
-        ensure!(
-            self.client
-                .file_exists(name, &dir)
-                .await
-                .map_err(sdk_error)?
-                .is_none(),
-            "a file exists at the folder destination"
-        );
+    pub async fn mkdir(
+        &self,
+        parent: &Entry,
+        name: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Entry> {
+        let prepare = async {
+            let serial = self.writing.lock().await;
+            let lease = self.client.lock_drive().await.map_err(sdk_error)?;
+            let dir = self.folder(parent).await?;
+            let existing = self.destination(&dir, name).await?;
+            anyhow::Ok((serial, lease, dir, existing))
+        };
+        let (_serial, lease, dir, existing) = cancel
+            .run_until_cancelled(prepare)
+            .await
+            .context("folder creation cancelled")??;
+        ensure!(!cancel.is_cancelled(), "folder creation cancelled");
         ensure!(lease.is_valid(), "Filen drive lock expired");
+        if let Some(entry) = existing {
+            ensure!(entry.is_dir, "a file exists at the folder destination");
+            return Ok(entry);
+        }
+        // Once create is issued, cancellation cannot undo it. Await its acknowledgement.
         let created = self
             .client
             .create_dir(&dir, name)
@@ -260,14 +330,15 @@ impl Remote {
         cancel: &CancellationToken,
     ) -> Result<Entry> {
         let prepare = async {
-            let dir = self.folder(parent).await?;
+            ensure!(parent.is_dir, "not a remote folder");
+            let parent_id = parent.id.parse().context("invalid Filen directory ID")?;
             let input = tokio::fs::File::open(source).await?;
             let before = input.metadata().await?;
             ensure!(before.is_file(), "upload source must be a regular file");
             let modified = before.modified()?;
             let builder = self
                 .client
-                .make_file_builder(name, dir.uuid())?
+                .make_file_builder(name, parent_id)?
                 .no_exif()
                 .modified(modified.into());
             let mut writer = self
@@ -284,12 +355,8 @@ impl Remote {
             );
             let serial = self.writing.lock().await;
             let lease = self.client.lock_drive().await.map_err(sdk_error)?;
-            let (file, directory) = tokio::try_join!(
-                self.client.file_exists(name, &dir),
-                self.client.dir_exists(&dir, name)
-            )
-            .map_err(sdk_error)?;
-            collision.check(file.map(|id| id.to_string()), directory.is_some())?;
+            let dir = self.folder(parent).await?;
+            collision.check(self.destination(&dir, name).await?.as_ref())?;
             ensure!(lease.is_valid(), "Filen drive lock expired");
             anyhow::Ok((writer, serial, lease))
         };
@@ -319,15 +386,58 @@ mod tests {
 
     #[test]
     fn collision_only_allows_the_authorized_destination() {
-        let id = Some("revision".to_owned());
-        let replace = Collision::Replace("revision".into());
-        assert!(Collision::Fail.check(None, false).is_ok());
-        assert!(Collision::Fail.check(id.clone(), false).is_err());
-        assert!(replace.check(None, false).is_err());
-        assert!(replace.check(Some("newer".into()), false).is_err());
-        assert!(replace.check(id.clone(), false).is_ok());
-        assert!(replace.check(id, true).is_err());
-        assert!(Collision::Fail.check(None, true).is_err());
+        let file = entry("file", false);
+        let dir = entry("folder", true);
+        let replace = Collision::Replace(file.id.clone());
+        assert!(Collision::Fail.check(None).is_ok());
+        assert!(Collision::Fail.check(Some(&file)).is_err());
+        assert!(replace.check(None).is_err());
+        assert!(
+            Collision::Replace("newer".into())
+                .check(Some(&file))
+                .is_err()
+        );
+        assert!(replace.check(Some(&file)).is_ok());
+        assert!(replace.check(Some(&dir)).is_err());
+        assert!(Collision::Fail.check(Some(&dir)).is_err());
+    }
+
+    fn entry(id: &str, is_dir: bool) -> Entry {
+        Entry {
+            id: id.into(),
+            name: "Cafe\u{301}".into(),
+            is_dir,
+            size: 0,
+            hash: None,
+        }
+    }
+
+    #[test]
+    fn reconcile_checks_decrypted_and_hashed_names_before_writing() {
+        let target = "CAFÉ";
+        let file = entry("file", false);
+        let folder = entry("folder", true);
+        let check = |xs, file: Option<&str>, dir: Option<&str>| {
+            reconcile_destination(target, xs, file.map(str::to_owned), dir.map(str::to_owned))
+        };
+        assert!(check(vec![], None, None).unwrap().is_none());
+        assert_eq!(
+            check(vec![folder.clone()], None, None).unwrap().unwrap().id,
+            "folder"
+        );
+        assert!(check(vec![file.clone()], None, None).is_err());
+        assert!(check(vec![file.clone()], Some("wrong"), None).is_err());
+        assert!(check(vec![], Some("file"), None).is_err());
+        assert_eq!(
+            check(vec![file.clone()], Some("file"), None)
+                .unwrap()
+                .unwrap()
+                .id,
+            "file"
+        );
+        assert!(check(vec![file.clone(), folder.clone()], Some("file"), None).is_err());
+        assert!(check(vec![file], Some("file"), Some("folder")).is_err());
+        assert!(check(vec![folder], Some("file"), None).is_err());
     }
 
     #[test]
