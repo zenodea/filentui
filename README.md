@@ -102,3 +102,7 @@ python3 tests/test_installer.py
 ```
 
 Tests use temporary directories, synthetic images/PDFs, and an in-memory Filen substitute for transfer scenarios. They don't sign into an account. See `docs/design.md` for the agreed workflows.
+
+## License
+
+[GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`).
