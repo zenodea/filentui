@@ -1,0 +1,148 @@
+#[path = "../tests/support/offline.rs"]
+pub(super) mod offline;
+
+use crate::{App, Message, view};
+use crossterm::event::{KeyCode, KeyEvent};
+use filen_tui::remote::Entry;
+use ratatui::{Terminal, backend::TestBackend};
+use tempfile::TempDir;
+
+fn entry(name: &str, is_dir: bool) -> Entry {
+    Entry {
+        id: format!("id-{name}"),
+        name: name.into(),
+        is_dir,
+        size: 0,
+        hash: None,
+    }
+}
+
+fn app() -> (TempDir, App) {
+    let home = tempfile::tempdir().unwrap();
+    let app = App::new(offline::Remote::default(), home.path().into());
+    (home, app)
+}
+
+fn press(app: &mut App, code: KeyCode) {
+    assert!(app.key(KeyEvent::from(code)));
+}
+
+fn screen(app: &mut App, width: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(width, 16)).unwrap();
+    terminal.draw(|frame| view::draw(frame, app)).unwrap();
+    terminal
+        .backend()
+        .buffer()
+        .content
+        .chunks(width.into())
+        .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[tokio::test]
+async fn back_restores_a_large_folder_and_ignores_a_late_child_listing() {
+    let (_home, mut app) = app();
+    let mut parent: Vec<_> = (0..10_000)
+        .map(|n| entry(&format!("folder-{n:05}"), true))
+        .collect();
+    app.browser.install(parent.clone());
+    press(&mut app, KeyCode::End);
+    assert!(screen(&mut app, 80).contains("› folder-09999/"));
+    let offset = app.browser.table.offset();
+    assert!(offset > 0);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.browser.folder().name, "folder-09999");
+    let child_request = app.browser.generation;
+    press(&mut app, KeyCode::Backspace);
+
+    // The selected entry is no longer at the end. A stale child reply arrives last.
+    parent.remove(0);
+    parent.push(entry("new-sibling", true));
+    app.tx
+        .send(Message::Listing(app.browser.generation, Ok(parent)))
+        .unwrap();
+    app.tx
+        .send(Message::Listing(
+            child_request,
+            Ok(vec![entry("outdated.pdf", false)]),
+        ))
+        .unwrap();
+    app.messages();
+    let restored = screen(&mut app, 80);
+    assert_eq!(app.browser.folder().name, "root");
+    assert!(restored.contains("› folder-09999/"), "{restored}");
+    assert_eq!(app.browser.table.offset(), offset);
+    assert!(!app.browser.loading);
+    app.work.stop_checks();
+}
+
+#[tokio::test]
+async fn highlight_and_responsive_details_remain_local() {
+    let (_home, mut app) = app();
+    app.browser.install(vec![
+        entry("first.txt", false),
+        entry("selected.pdf", false),
+    ]);
+    press(&mut app, KeyCode::Down);
+    let wide = screen(&mut app, 120);
+    assert!(
+        wide.contains("first.txt") && wide.contains("File · 0 B"),
+        "{wide}"
+    );
+    let narrow = screen(&mut app, 52);
+    assert!(
+        narrow.contains("selected.pdf") && !narrow.contains("File · 0 B"),
+        "{narrow}"
+    );
+    press(&mut app, KeyCode::Char('i'));
+    app.update_preview();
+    let details = screen(&mut app, 52);
+    assert!(
+        details.contains("selected.pdf")
+            && details.contains("File · 0 B")
+            && !details.contains("first.txt"),
+        "{details}"
+    );
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(screen(&mut app, 52), narrow);
+    app.messages();
+    tokio::task::yield_now().await;
+    assert!(app.listing.is_none());
+    assert!(app.remote.0.lock().unwrap().is_empty());
+    assert!(!app.work.queue.busy());
+}
+
+#[tokio::test]
+async fn explicit_download_marks_the_right_file_while_browsing() {
+    let (home, mut app) = app();
+    let mut file = entry("sample.txt", false);
+    file.size = offline::BODY.len() as u64;
+    file.hash = Some(blake3::hash(offline::BODY).to_hex().to_string());
+    let id = file.id.clone();
+    app.browser.install(vec![file, entry("other.txt", false)]);
+    press(&mut app, KeyCode::Char('d'));
+    press(&mut app, KeyCode::Tab);
+    let queue = screen(&mut app, 100);
+    assert!(
+        queue.contains("sample.txt") && queue.contains("Queued"),
+        "{queue}"
+    );
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Down);
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while app.work.queue.busy() {
+            app.messages();
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("queued download did not finish");
+    assert_eq!(
+        std::fs::read(home.path().join("Filen/sample.txt")).unwrap(),
+        offline::BODY
+    );
+    assert_eq!(app.browser.selected().unwrap().name, "other.txt");
+    assert_eq!(app.browser.marks.get(&id), Some(&crate::work::MATCH));
+    assert_eq!(*app.remote.0.lock().unwrap(), ["download"]);
+}
