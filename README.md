@@ -32,23 +32,31 @@ Optional tools, only needed for their respective actions:
 | `↑` / `↓` or `k` / `j` | Move; `PgUp` / `PgDn` page, `g` / `G` jump to the ends |
 | `Enter` / `→` | Enter a folder or inspect a file |
 | `←` / `Backspace` | Return to the parent, restoring the selected row |
-| `d` | Queue the selected file or entire folder for download |
+| `v`, then `v` / `Space` | Enter select mode, then mark or unmark rows. Move with the normal navigation keys; `Esc` clears all marks. |
+| `d` | Queue the highlighted file/folder, or all visible marked entries in display order. Nothing is queued twice. |
+| `s` | Toggle name order / most recent first. Recency uses modification time if available, otherwise creation time, then Filen’s timestamp. |
+| `f` / `F` | Toggle a Filen favourite (red `♥` after confirmation) / show only favourites in this folder. |
 | `u` | Open Yazi. Mark files/folders with `Space`, confirm the selection in Yazi, then review the remote destination in the TUI before pressing `y` |
 | `i` | Toggle **More details** (also clickable); `Esc` closes it |
 | `o` / `p` | Open externally / preview. If the local copy isn't verified, explicitly confirm a download first |
-| `r` / `v` | Refresh the current listing / verify the selected entry, including a folder's descendants |
-| `Tab`, `1`, `2` | Switch between Files and Queue without losing your place |
+| `r` / `V` | Refresh the listing and storage usage / verify the highlighted entry, including a folder’s descendants |
+| `1` / `2` | Files / Queue. `Tab` switches between them. |
+| `3` / `4` | Shared with me / Shared with others. You can also click any tab label. |
 | `h` / `?`, `q` | Help / quit |
+
+In **Files**, the sidebar shows account capacity, including space used by versions and unfinished uploads, below the selected item. Short terminals show a smaller gauge; narrow terminals show a storage summary in More details (`i`). Usage comes from Filen at launch and on `r`, not from scanning your files. `[*]` means marked for an action, `♥` means favourite, and `✓` means verified locally. Filtering never queues a hidden row.
+
+The **Shared** tabs list direct shares with Filen users, not public links. Enter folders, inspect files with `i`, or press `r` to refresh. They’re browse-only: no transfers, creating shares, or revoking access from those tabs.
 
 In **Queue**, `Space` expands a job, `Enter` resolves a conflict or expands, and `x` cancels a job or removes a finished row. A conflict releases the transfer slot so other ready jobs can proceed. `Enter` defaults to **Keep local** for downloads or **Skip** for uploads. Use uppercase `R` to explicitly replace, or `n` to enter another upload name. The queue is session-only. Quitting with unfinished work requires confirmation.
 
 ## What the checkmark means
 
-`✓ Matches` means the local file matched the **last checked remote revision**. When Filen supplies a whole-file BLAKE3 hash, the app compares it with the actual local contents, not just size or timestamps. For a revision without a comparable hash, a completed download establishes a reference. Only that revision’s digest is cached under `$XDG_STATE_HOME/filen-tui/` (normally `~/.local/state/filen-tui/`); no credentials or file paths go there. If private storage is unavailable, this evidence lasts only for the session. A copy with no comparison evidence is **Unverified**, not different. Revisiting a directory or pressing `r` rechecks its direct entries in the background. Use `v` for an explicit folder check; opening a large drive doesn't scan the whole tree.
+`✓ Matches` means the local file matched the **last checked remote revision**. When Filen supplies a whole-file BLAKE3 hash, the app compares it with the actual local contents, not just size or timestamps. For a revision without a comparable hash, a completed download establishes a reference. Only that revision’s digest is cached under `$XDG_STATE_HOME/filen-tui/` (normally `~/.local/state/filen-tui/`); no credentials or file paths go there. If private storage is unavailable, this evidence lasts only for the session. A copy with no comparison evidence is **Unverified**, not different. Revisiting a directory or pressing `r` rechecks its direct entries in the background. Use `V` for an explicit folder check; opening a large drive doesn't scan the whole tree.
 
 A folder earns `✓` when every remote descendant, including empty subfolders, is present and verified locally. Extra local files are fine. Folder transfers merge, never mirror-delete. Cancelling keeps completed files. Incomplete downloads are staged separately; a size or hash failure never replaces the previous file. Transfers refuse symlinks and special files rather than following them outside the selected tree.
 
-Remote replacements are checked against the exact revision and coordinated using Filen's drive lock. Filen does not offer an atomic conditional upload against clients that ignore that lock. Sharing, two-way sync, and restoring the queue after restart are intentionally not implemented.
+Remote replacements are checked against the exact revision and coordinated using Filen's drive lock. Filen does not offer an atomic conditional upload against clients that ignore that lock. Two-way sync and restoring the queue after restart are not implemented.
 
 ## Development
 
