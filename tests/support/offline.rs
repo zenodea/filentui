@@ -13,8 +13,18 @@ pub use filen_tui::remote::{Collision, Entry, Progress, Storage};
 
 pub const BODY: &[u8] = b"offline download\n";
 
+pub type FavouriteCall = (
+    String,
+    String,
+    bool,
+    tokio::sync::oneshot::Sender<Result<bool>>,
+);
+
 #[derive(Clone, Default)]
-pub struct Remote(pub Arc<Mutex<Vec<&'static str>>>);
+pub struct Remote(
+    pub Arc<Mutex<Vec<&'static str>>>,
+    pub Arc<Mutex<Option<FavouriteCall>>>,
+);
 
 pub async fn login() -> Result<Remote> {
     bail!("offline tests cannot sign in")
@@ -39,6 +49,13 @@ impl Remote {
     pub async fn list(&self, _: &Entry) -> Result<Vec<Entry>> {
         self.0.lock().unwrap().push("list");
         std::future::pending().await
+    }
+
+    pub async fn set_favourite(&self, entry: &Entry, parent: &str, value: bool) -> Result<bool> {
+        self.0.lock().unwrap().push("favourite");
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        *self.1.lock().unwrap() = Some((entry.id.clone(), parent.to_owned(), value, tx));
+        rx.await?
     }
 
     pub async fn download(

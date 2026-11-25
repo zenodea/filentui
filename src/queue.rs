@@ -604,6 +604,7 @@ mod tests {
             is_dir: false,
             size: 0,
             recent_ms: 0,
+            favourite: false,
             hash: None,
         }
     }

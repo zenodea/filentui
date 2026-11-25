@@ -24,6 +24,7 @@ fn file(id: &str, name: &str, b: &[u8]) -> Entry {
         name: name.into(),
         size: b.len() as u64,
         is_dir: false,
+        favourite: false,
         recent_ms: 0,
         hash: Some(blake3::hash(b).to_hex().to_string()),
     }
@@ -34,6 +35,7 @@ fn dir(name: &str) -> Entry {
         name: name.into(),
         size: 0,
         is_dir: true,
+        favourite: false,
         recent_ms: 0,
         hash: None,
     }

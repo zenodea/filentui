@@ -47,6 +47,7 @@ pub struct Entry {
     /// UTC milliseconds: modification time, then creation time, then Filen's server timestamp.
     /// Folders have no modification time in the SDK.
     pub recent_ms: i64,
+    pub favourite: bool,
     /// Lowercase hex BLAKE3 of the entire plaintext, when supplied by Filen.
     pub hash: Option<String>,
 }
@@ -61,6 +62,7 @@ impl Entry {
                 .to_owned(),
             is_dir: true,
             size: 0,
+            favourite: dir.favorited(),
             recent_ms: dir
                 .created()
                 .unwrap_or_else(|| dir.timestamp())
@@ -78,6 +80,7 @@ impl Entry {
                 .to_owned(),
             is_dir: false,
             size: file.size(),
+            favourite: file.favorited(),
             recent_ms: file
                 .last_modified()
                 .or_else(|| file.created())
@@ -206,6 +209,7 @@ impl Remote {
             name: "Filen".into(),
             is_dir: true,
             size: 0,
+            favourite: false,
             recent_ms: 0,
             hash: None,
         }
@@ -234,6 +238,38 @@ impl Remote {
 
     pub async fn list(&self, folder: &Entry) -> Result<Vec<Entry>> {
         self.entries(&self.folder(folder).await?).await
+    }
+
+    /// Both SDK setters update their object from the server's response, not the request.
+    pub async fn set_favourite(&self, entry: &Entry, parent_id: &str, value: bool) -> Result<bool> {
+        let id = entry.id.parse().context("invalid Filen item ID")?;
+        if entry.is_dir {
+            let mut dir = self.client.get_dir(id).await.map_err(sdk_error)?;
+            ensure!(
+                dir.parent().to_str().as_ref() == parent_id,
+                "folder moved; refresh the listing"
+            );
+            self.client
+                .set_dir_favorite(&mut dir, value)
+                .await
+                .map_err(sdk_error)?;
+            Ok(dir.favorited())
+        } else {
+            let mut info = self
+                .client
+                .get_file_with_info(id)
+                .await
+                .map_err(sdk_error)?;
+            ensure!(
+                !info.versioned && !info.trash && info.file.parent().to_str().as_ref() == parent_id,
+                "file changed; refresh the listing"
+            );
+            self.client
+                .set_file_favorite(&mut info.file, value)
+                .await
+                .map_err(sdk_error)?;
+            Ok(info.file.favorited())
+        }
     }
 
     async fn entries(&self, parent: &DirType<'_, Normal>) -> Result<Vec<Entry>> {
@@ -440,6 +476,7 @@ mod tests {
             name: "Cafe\u{301}".into(),
             is_dir,
             size: 0,
+            favourite: false,
             recent_ms: 0,
             hash: None,
         }

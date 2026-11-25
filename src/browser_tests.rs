@@ -14,6 +14,7 @@ fn entry(name: &str, is_dir: bool) -> Entry {
         is_dir,
         size: 0,
         recent_ms: 0,
+        favourite: false,
         hash: None,
     }
 }
@@ -117,6 +118,128 @@ async fn sort_toggles_locally_and_keeps_selection_across_refresh() {
     press(&mut app, KeyCode::Char('s'));
     assert_eq!(app.browser.table.selected(), Some(0));
     assert!(app.listing.is_none());
+}
+
+async fn request_favourite(app: &mut App) -> offline::FavouriteCall {
+    press(app, KeyCode::Char('f'));
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            if let Some(call) = app.remote.1.lock().unwrap().take() {
+                return call;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("missing favourite call")
+}
+
+async fn finish_favourite(
+    app: &mut App,
+    ack: tokio::sync::oneshot::Sender<anyhow::Result<bool>>,
+    result: anyhow::Result<bool>,
+) {
+    ack.send(result).unwrap();
+    app.favourite.as_mut().unwrap().await.unwrap();
+    app.messages();
+}
+
+#[tokio::test]
+async fn favourites_use_the_acknowledged_value_and_preserve_the_highlight() {
+    let (_home, mut app) = app();
+    let mut dir = entry("folder", true);
+    dir.favourite = true;
+    app.browser
+        .install(prepare(vec![dir, entry("file", false)]).unwrap());
+    let mut term = Terminal::new(TestBackend::new(80, 16)).unwrap();
+    term.draw(|frame| view::draw(frame, &mut app)).unwrap();
+    let heart = term
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .find(|cell| cell.symbol() == "♥")
+        .unwrap();
+    assert_eq!(heart.fg, ratatui::style::Color::Red);
+    assert!(!heart.modifier.contains(ratatui::style::Modifier::REVERSED));
+    press(&mut app, KeyCode::Down);
+    let (id, parent, value, ack) = request_favourite(&mut app).await;
+    assert_eq!(
+        (id.as_str(), parent.as_str(), value),
+        ("id-file", "id-root", true)
+    );
+    press(&mut app, KeyCode::Char('f')); // Ignore a repeat while the write is pending.
+    assert!(screen(&mut app, 80).contains("Saving favourite"));
+    assert!(!app.browser.selected().unwrap().favourite);
+    press(&mut app, KeyCode::Up);
+    finish_favourite(&mut app, ack, Ok(true)).await;
+    assert_eq!(*app.remote.0.lock().unwrap(), ["favourite"]);
+    assert_eq!(app.browser.selected().unwrap().id, "id-folder");
+    assert!(screen(&mut app, 80).contains("♥ file"));
+
+    press(&mut app, KeyCode::Char('F'));
+    let (id, _, value, ack) = request_favourite(&mut app).await;
+    assert_eq!((id.as_str(), value), ("id-folder", false));
+    finish_favourite(&mut app, ack, Ok(true)).await; // Server still says on.
+    assert_eq!(app.browser.rows().len(), 2);
+    assert_eq!(app.status, "folder · Filen favourite: on");
+    let (_, _, _, ack) = request_favourite(&mut app).await;
+    finish_favourite(&mut app, ack, Err(anyhow::anyhow!("offline"))).await;
+    assert!(app.status.contains("failed: offline"));
+    assert_eq!(app.browser.rows().len(), 2);
+    let (_, _, _, ack) = request_favourite(&mut app).await;
+    finish_favourite(&mut app, ack, Ok(false)).await;
+    assert_eq!(app.browser.rows().len(), 1);
+    assert_eq!(app.browser.selected().unwrap().id, "id-file");
+    let (_, _, _, ack) = request_favourite(&mut app).await;
+    finish_favourite(&mut app, ack, Ok(false)).await;
+    assert!(app.browser.selected().is_none());
+    assert!(screen(&mut app, 80).contains("No favourites here"));
+    press(&mut app, KeyCode::Char('F'));
+    assert_eq!(app.browser.rows().len(), 2);
+    assert_eq!(app.browser.selected().unwrap().id, "id-file");
+}
+
+#[tokio::test]
+async fn late_favourite_reply_never_patches_a_new_folder_or_overlapping_refresh() {
+    let (_home, mut app) = app();
+    let dir = entry("folder", true);
+    app.browser.install(prepare(vec![dir.clone()]).unwrap());
+    let (_, _, _, ack) = request_favourite(&mut app).await;
+    press(&mut app, KeyCode::Enter);
+    let g = app.browser.generation;
+    app.browser
+        .install(prepare(vec![entry("child", false)]).unwrap());
+    app.status = "current folder".into();
+    finish_favourite(&mut app, ack, Ok(true)).await;
+    assert_eq!(app.browser.generation, g);
+    assert_eq!(app.status, "current folder");
+    assert!(!app.browser.selected().unwrap().favourite);
+
+    press(&mut app, KeyCode::Backspace);
+    app.browser.install(prepare(vec![dir.clone()]).unwrap());
+    let (_, _, _, ack) = request_favourite(&mut app).await;
+    press(&mut app, KeyCode::Char('r'));
+    let stale = app.browser.generation;
+    finish_favourite(&mut app, ack, Ok(true)).await;
+    assert!(app.browser.generation > stale); // Read again after the write.
+    app.tx
+        .send(Message::Listing(stale, prepare(vec![dir.clone()])))
+        .unwrap();
+    app.messages();
+    assert!(app.browser.loading);
+    let confirmed = Entry {
+        favourite: true,
+        ..dir
+    };
+    app.tx
+        .send(Message::Listing(
+            app.browser.generation,
+            prepare(vec![confirmed]),
+        ))
+        .unwrap();
+    app.messages();
+    assert!(app.browser.selected().unwrap().favourite);
 }
 
 #[tokio::test]

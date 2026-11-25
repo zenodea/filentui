@@ -37,6 +37,7 @@ enum StorageState {
 enum Message {
     Storage(Result<remote::Storage>),
     Listing(u64, Result<browser::Listing>),
+    Favourite(u64, String, Entry, Result<bool>),
     Checked(u64, String, Result<transfer::Status>, bool),
     Inspected(u64, Entry, Result<transfer::Status>),
     Use(
@@ -54,6 +55,7 @@ struct App {
     rx: UnboundedReceiver<Message>,
     listing: Option<JoinHandle<()>>,
     storage: StorageState,
+    favourite: Option<JoinHandle<()>>,
     details: bool,
     help: bool,
     status: String,
@@ -71,6 +73,7 @@ impl App {
             rx,
             listing: None,
             storage: StorageState::Unavailable,
+            favourite: None,
             details: false,
             help: false,
             status: String::new(),
@@ -104,6 +107,24 @@ impl App {
             let _ = tx.send(Message::Listing(generation, result));
         }));
     }
+    fn toggle_favourite(&mut self) {
+        if self.favourite.is_some() || self.browser.loading {
+            return;
+        }
+        let Some(entry) = self.browser.selected().cloned() else {
+            self.status = "Select a file or folder to change its favourite".into();
+            return;
+        };
+        let parent = self.browser.folder().id.clone();
+        let g = self.browser.generation;
+        let (remote, tx) = (self.remote.clone(), self.tx.clone());
+        self.favourite = Some(tokio::spawn(async move {
+            let result = remote
+                .set_favourite(&entry, &parent, !entry.favourite)
+                .await;
+            let _ = tx.send(Message::Favourite(g, parent, entry, result));
+        }));
+    }
     fn messages(&mut self) -> bool {
         let mut dirty = false;
         for _ in 0..256 {
@@ -130,6 +151,30 @@ impl App {
                         Err(e) => {
                             self.status =
                                 format!("List failed: {} · r to retry", visible(&e.to_string()))
+                        }
+                    }
+                }
+                Message::Favourite(g, parent, entry, result) => {
+                    self.favourite = None;
+                    if parent == self.browser.folder().id {
+                        if g != self.browser.generation {
+                            // A refresh or round trip may have read this folder before the write.
+                            self.list();
+                        } else {
+                            self.status = match result {
+                                Ok(value) => {
+                                    self.browser.set_favourite(&entry.id, value);
+                                    format!(
+                                        "{} · Filen favourite: {}",
+                                        visible(&entry.name),
+                                        if value { "on" } else { "off" }
+                                    )
+                                }
+                                Err(e) => format!(
+                                    "Favourite update failed: {} · r to refresh",
+                                    visible(&e.to_string())
+                                ),
+                            };
                         }
                     }
                 }
@@ -194,6 +239,8 @@ impl App {
             KeyCode::Char('i') => self.details = !self.details,
             KeyCode::Char('r') => self.refresh(),
             KeyCode::Char('s') => self.browser.toggle_sort(),
+            KeyCode::Char('f') => self.toggle_favourite(),
+            KeyCode::Char('F') => self.browser.toggle_filter(),
             KeyCode::Up | KeyCode::Char('k') => self.browser.step(-1),
             KeyCode::Down | KeyCode::Char('j') => self.browser.step(1),
             KeyCode::PageDown => self.browser.step(self.hit.rows.height.max(1) as isize),
@@ -342,6 +389,9 @@ async fn main() -> Result<()> {
     let mut app = App::new(remote, home);
     let result = app.run();
     app.work.queue.shutdown().await;
+    if let Some(write) = app.favourite {
+        write.await?;
+    }
     app.remote.shutdown().await;
     result
 }

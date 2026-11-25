@@ -24,6 +24,8 @@ pub struct Browser {
     pub trail: Vec<Place>,
     pub listing: Listing,
     pub recent: bool,
+    // Indices into this listing, in the active sort order. None means show all.
+    favourites: Option<Vec<usize>>,
     pub table: TableState,
     pub generation: u64,
     pub loading: bool,
@@ -42,6 +44,7 @@ impl Browser {
             }],
             listing: Listing::default(),
             recent: false,
+            favourites: None,
             table: TableState::default(),
             generation: 0,
             loading: true,
@@ -53,13 +56,34 @@ impl Browser {
     pub fn folder(&self) -> &Entry {
         &self.trail.last().unwrap().folder
     }
-    pub fn rows(&self) -> impl ExactSizeIterator<Item = &Entry> {
-        let order = if self.recent {
+    fn order(&self) -> &[usize] {
+        if self.recent {
             &self.listing.by_recent
         } else {
             &self.listing.by_name
-        };
-        order.iter().map(|&i| &self.listing.entries[i])
+        }
+    }
+    pub fn rows(&self) -> impl ExactSizeIterator<Item = &Entry> {
+        self.favourites
+            .as_deref()
+            .unwrap_or_else(|| self.order())
+            .iter()
+            .map(|&i| &self.listing.entries[i])
+    }
+    pub fn favourites_only(&self) -> bool {
+        self.favourites.is_some()
+    }
+    pub fn toggle_filter(&mut self) {
+        self.remember();
+        self.favourites = (!self.favourites_only()).then(Vec::new);
+        self.restore_selection();
+    }
+    pub fn set_favourite(&mut self, id: &str, value: bool) {
+        self.remember();
+        if let Some(entry) = self.listing.entries.iter_mut().find(|e| e.id == id) {
+            entry.favourite = value;
+        }
+        self.restore_selection();
     }
     pub fn selected(&self) -> Option<&Entry> {
         self.rows().nth(self.table.selected()?)
@@ -124,6 +148,9 @@ impl Browser {
     }
     fn clear(&mut self) {
         self.listing = Listing::default();
+        if let Some(rows) = &mut self.favourites {
+            rows.clear();
+        }
         self.table = TableState::default();
         self.marks.clear();
         self.selection = None;
@@ -137,19 +164,28 @@ impl Browser {
     pub fn install(&mut self, listing: Listing) {
         // The user can move while a refresh is running. Preserve that selection too.
         self.remember();
-        if let Some(ids) = &mut self.selection {
-            *ids = listing
-                .entries
-                .iter()
-                .filter_map(|e| ids.take(&e.id))
-                .collect();
-        }
         self.listing = listing;
         self.restore_selection();
         self.marks.clear();
         self.loading = false;
     }
     fn restore_selection(&mut self) {
+        if self.favourites_only() {
+            self.favourites = Some(
+                self.order()
+                    .iter()
+                    .copied()
+                    .filter(|&i| self.listing.entries[i].favourite)
+                    .collect(),
+            );
+        }
+        // Marks belong to visible revisions. Filtering or refreshing must never queue hidden files.
+        if let Some(mut ids) = self.selection.take() {
+            if !ids.is_empty() {
+                ids = self.rows().filter_map(|e| ids.take(&e.id)).collect();
+            }
+            self.selection = Some(ids);
+        }
         let place = self.trail.last().unwrap();
         let selected = place
             .selected

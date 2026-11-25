@@ -96,6 +96,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
     let status_text = if app.browser.loading {
         "Loading folder…"
+    } else if app.favourite.is_some() {
+        "Saving favourite on Filen…"
     } else if app.status.is_empty() {
         "Ready"
     } else {
@@ -149,6 +151,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 "i / p / o     More details / preview / open externally\n",
                 "r / V         Refresh list and storage / verify file or folder\n",
                 "s             Sort by name / most recent\n",
+                "f / F         Toggle favourite / filter this folder’s favourites\n",
                 "Tab, 1/2      Switch between Files and Queue\n",
                 "Queue: Enter  Resolve conflict or expand job\n",
                 "Queue: Space  Expand job     x cancel/remove\n",
@@ -197,7 +200,12 @@ fn queue_view(f: &mut Frame, app: &mut App, area: Rect) {
 }
 fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
     let mut title = format!(
-        " Files · {} · {}",
+        " {} · {} · {}",
+        if app.browser.favourites_only() {
+            "Favourites"
+        } else {
+            "Files"
+        },
         app.browser.rows().len(),
         if app.browser.recent { "Recent" } else { "Name" }
     );
@@ -228,17 +236,22 @@ fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
         .skip(offset)
         .take(rows_area.height as usize)
         .map(|(i, e)| {
-            let name = format!(
-                "{}{}{}{}",
-                if selected == i { "› " } else { "  " },
-                match &app.browser.selection {
-                    Some(ids) if ids.contains(&e.id) => "[*] ",
-                    Some(_) => "[ ] ",
-                    None => "",
-                },
-                visible(&e.name),
-                if e.is_dir { "/" } else { "" }
-            );
+            let mut name = Line::from(if selected == i { "› " } else { "  " });
+            if let Some(ids) = &app.browser.selection {
+                name.push_span(if ids.contains(&e.id) { "[*] " } else { "[ ] " });
+            }
+            if e.favourite {
+                name.push_span(Span::styled(
+                    "♥ ",
+                    Style::default()
+                        .fg(Color::Red)
+                        .remove_modifier(Modifier::REVERSED),
+                ));
+            }
+            name.push_span(visible(&e.name));
+            if e.is_dir {
+                name.push_span("/");
+            }
             let status = app
                 .work
                 .queue
@@ -247,12 +260,12 @@ fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
                 .unwrap_or("…");
             Row::new([
                 name,
-                if e.is_dir {
+                Line::raw(if e.is_dir {
                     String::new()
                 } else {
                     size(e.size)
-                },
-                status.to_string(),
+                }),
+                Line::raw(status),
             ])
             .style(if i == selected {
                 focused()
@@ -283,6 +296,8 @@ fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
         f.render_widget(
             Paragraph::new(if app.status.starts_with("List failed:") {
                 "  Folder unavailable"
+            } else if app.browser.favourites_only() {
+                "  No favourites here · F to show all"
             } else {
                 "  Empty folder"
             })
