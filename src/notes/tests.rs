@@ -1,4 +1,4 @@
-use super::{Page, Reply};
+use super::{LOCAL_DIFFERS, Page, Reply};
 use crate::{
     App, Message, Tab,
     browser_tests::{app as test_app, ctrl, press, screen},
@@ -142,6 +142,35 @@ async fn vim_navigation_and_view_do_not_change_raw_cloud_body() {
 }
 
 #[tokio::test]
+async fn different_local_copy_does_not_block_a_cloud_save_or_get_overwritten() {
+    let (home, mut app) = app();
+    let note = app.remote.create_note("example").await.unwrap();
+    enter(&mut app).await;
+    press(&mut app, K::Char('d'));
+    finish(&mut app).await;
+    let path = super::local::path(home.path(), &note.id).unwrap();
+    fs::write(&path, "local edit").unwrap();
+
+    press(&mut app, K::Char('e'));
+    finish(&mut app).await;
+    assert_eq!(app.notes.marks[&note.id], LOCAL_DIFFERS);
+    app.notes.paste("cloud edit");
+    ctrl(&mut app, 's');
+    finish(&mut app).await;
+    assert_eq!(app.remote.read_note(&note.id).await.unwrap(), "cloud edit");
+    assert_eq!(reader(&app), "cloud edit");
+    assert!(
+        app.notes
+            .status
+            .contains("Saved to Filen · local copy differs")
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), "local edit");
+    press(&mut app, K::Esc);
+    assert!(screen(&mut app, 90).contains(LOCAL_DIFFERS));
+    assert!(screen(&mut app, 25).contains("Differs"));
+}
+
+#[tokio::test]
 async fn stale_save_preserves_the_draft_and_the_other_writers_change() {
     let (_home, mut app) = app();
     let note = app.remote.create_note("conflict").await.unwrap();
@@ -271,8 +300,8 @@ async fn local_download_preserves_bytes_and_rechecks_only_existing_copies_on_tab
     finish(&mut app).await;
     assert_eq!(fs::read(&path).unwrap(), body.as_bytes());
     assert_eq!(app.notes.marks.get(&note.id), Some(&MATCH));
-    for expected in [MATCH, "Different"] {
-        if expected == "Different" {
+    for expected in [MATCH, LOCAL_DIFFERS] {
+        if expected == LOCAL_DIFFERS {
             fs::write(&path, b"my local edit").unwrap();
         }
         press(&mut app, K::Char('1'));
@@ -285,7 +314,7 @@ async fn local_download_preserves_bytes_and_rechecks_only_existing_copies_on_tab
     press(&mut app, K::Char('d'));
     finish(&mut app).await;
     assert_eq!(fs::read(&path).unwrap(), b"my local edit");
-    assert_eq!(app.notes.marks.get(&note.id), Some(&"Different"));
+    assert_eq!(app.notes.marks.get(&note.id), Some(&LOCAL_DIFFERS));
     assert_eq!(app.remote.read_note(&note.id).await.unwrap(), body);
     no_drive_actions(&app);
 }

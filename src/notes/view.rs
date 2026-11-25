@@ -16,6 +16,7 @@ pub(crate) const HELP: &str = concat!(
     "D / d            Duplicate on Filen / save a local copy\n",
     "c / O            Copy text to clipboard / reveal local copy\n",
     "r                Refresh the list or reload the open note\n\n",
+    "Local differs compares the downloaded file with Filen, not the save result.\n",
     "Reader: c copies the text; Esc returns to the list.\n",
     "Vim editor: i/a insert/append, v select, hjkl move, dd/dw delete.\n",
     "yy/p yank/put in this draft only; u undo, Ctrl+R redo.\n",
@@ -121,7 +122,7 @@ pub(crate) fn draw(f: &mut Frame, app: &mut App, body: Rect, status: Rect, foot:
                     let mark = notes.marks.get(&note.id).copied().unwrap_or("—");
                     let color = match mark {
                         "✓ Matches" => Color::Green,
-                        "Different" => Color::Yellow,
+                        LOCAL_DIFFERS => Color::Yellow,
                         "Checking…" => Color::Cyan,
                         _ => Color::Reset,
                     };
@@ -139,7 +140,11 @@ pub(crate) fn draw(f: &mut Frame, app: &mut App, body: Rect, status: Rect, foot:
                         Line::raw(name),
                         Line::raw(kind),
                         Line::styled(
-                            mark,
+                            if inner.width < 52 && mark == LOCAL_DIFFERS {
+                                "Differs"
+                            } else {
+                                mark
+                            },
                             if selected {
                                 Style::default()
                             } else {
@@ -159,10 +164,10 @@ pub(crate) fn draw(f: &mut Frame, app: &mut App, body: Rect, status: Rect, foot:
                     [
                         Constraint::Fill(1),
                         Constraint::Length(if inner.width >= 52 { 20 } else { 0 }),
-                        Constraint::Length(10),
+                        Constraint::Length(if inner.width >= 52 { 13 } else { 10 }),
                     ],
                 )
-                .header(Row::new(["  Title", "Type", "Local"]).style(dim())),
+                .header(Row::new(["  Title", "Type", "Local copy"]).style(dim())),
                 inner,
             );
             if notes.rows.is_empty() && notes.status.is_empty() {

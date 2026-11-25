@@ -47,12 +47,15 @@ fn decrypted(body: Option<String>) -> Result<String> {
     body.context("Filen could not decrypt this note's content")
 }
 
-fn check_original(current: &str, expected: &str) -> Result<()> {
+fn needs_write(current: &str, expected: &str, draft: &str) -> Result<bool> {
+    if current == draft {
+        return Ok(false); // A previous save may have succeeded without its reply reaching us.
+    }
     ensure!(
         current == expected,
-        "Note changed on Filen; reload before saving"
+        "Note changed on Filen · draft kept; Ctrl+Y to copy before reloading"
     );
-    Ok(())
+    Ok(true)
 }
 
 impl Remote {
@@ -130,8 +133,7 @@ impl Remote {
             row(&note).editable,
             "Shared notes, unavailable metadata, and structured note formats are read-only here"
         );
-        check_original(&current, expected)?;
-        if current == body {
+        if !needs_write(&current, expected, body)? {
             return Ok(());
         }
         let preview = body
@@ -188,8 +190,9 @@ mod tests {
     fn missing_is_not_empty_and_conflicts_do_not_disclose_content() {
         assert!(decrypted(None).is_err());
         assert_eq!(decrypted(Some(String::new())).unwrap(), "");
-        assert!(check_original("line\n", "line\n").is_ok());
-        let err = check_original("private new", "private old").unwrap_err();
+        assert!(needs_write("line\n", "line\n", "edit").unwrap());
+        assert!(!needs_write("edit", "line\n", "edit").unwrap());
+        let err = needs_write("private new", "private old", "private draft").unwrap_err();
         assert!(!err.to_string().contains("private"));
     }
 

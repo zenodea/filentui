@@ -203,10 +203,12 @@ impl Notes {
         }
     }
 }
+const LOCAL_DIFFERS: &str = "Local differs";
+
 fn label(m: local::Mark) -> &'static str {
     match m {
         local::Mark::Matches => crate::work::MATCH,
-        local::Mark::Different => "Different",
+        local::Mark::Different => LOCAL_DIFFERS,
         local::Mark::Missing => "Remote only",
     }
 }
@@ -331,7 +333,12 @@ impl App {
                     top: 0,
                     wrapped: Default::default(),
                 };
-                s.status = "Saved to Filen".into();
+                s.status = match mark {
+                    LOCAL_DIFFERS => "Saved to Filen · local copy differs and was kept",
+                    "Not verified" => "Saved to Filen · local copy could not be checked",
+                    _ => "Saved to Filen",
+                }
+                .into();
             }
             Reply::Duplicate(n) => {
                 s.put_first(&n);
@@ -341,8 +348,8 @@ impl App {
             Reply::Copied => s.status = "Copied note text to the system clipboard".into(),
             Reply::Local(id, mark, path) => {
                 s.marks.insert(id, mark);
-                s.status = if mark == "Different" {
-                    "Different · kept your existing local copy".into()
+                s.status = if mark == LOCAL_DIFFERS {
+                    "Local copy differs · move it aside, then press d for a fresh copy".into()
                 } else {
                     format!("{mark} · {}", visible(&path.to_string_lossy()))
                 };

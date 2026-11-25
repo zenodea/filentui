@@ -81,14 +81,15 @@ impl Remote {
         let i = index(&store, id)?;
         let (note, current) = &store[i];
         ensure!(note.editable, "note is read-only");
+        if current == body {
+            return Ok(());
+        }
         ensure!(
             current == expected,
-            "Note changed on Filen; reload before saving"
+            "Note changed on Filen · draft kept; Ctrl+Y to copy before reloading"
         );
-        if current != body {
-            let (note, _) = store.remove(i);
-            store.push((note, body.into())); // list_notes returns most recently edited first
-        }
+        let (note, _) = store.remove(i);
+        store.push((note, body.into())); // list_notes returns most recently edited first
         Ok(())
     }
 
