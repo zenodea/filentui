@@ -14,7 +14,7 @@ use filen_sdk_rs::{
     },
     io::client_impl::IoSharedClientExt,
 };
-use futures::io::{AsyncReadExt, AsyncWriteExt};
+use futures_util::io::{AsyncReadExt, AsyncWriteExt};
 use std::{
     io::{self, IsTerminal, Write},
     path::Path,
@@ -274,7 +274,7 @@ impl Remote {
                 .client
                 .get_file_writer_with_callback(builder, cumulative(progress));
             let mut reader = input.compat().take(before.len().saturating_add(1));
-            let copied = futures::io::copy(&mut reader, &mut writer)
+            let copied = futures_util::io::copy(&mut reader, &mut writer)
                 .await
                 .map_err(|e| anyhow!("reading or uploading file: {:?}", e.kind()))?;
             let after = reader.into_inner().into_inner().metadata().await?;
