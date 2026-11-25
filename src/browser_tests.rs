@@ -77,15 +77,16 @@ async fn half_page_uses_visible_height_and_never_picks_or_queues() {
             .queue
             .enqueue(crate::queue::Job::download(e, home.path().join("Filen")).unwrap());
     }
-    press(&mut app, KeyCode::Char('2'));
+    press(&mut app, KeyCode::Tab);
     screen_at(&mut app, 80, 20);
     ctrl(&mut app, 'd');
-    assert_eq!(app.work.qcursor, usize::from(app.hit.rows.height / 2));
+    let queue_half = usize::from((app.hit.download_rows.height / 2).max(1));
+    assert_eq!(app.work.qcursor, queue_half);
     press(&mut app, KeyCode::End);
     ctrl(&mut app, 'd');
     assert_eq!(app.work.qcursor, 79);
     ctrl(&mut app, 'u');
-    assert_eq!(app.work.qcursor, 79 - usize::from(app.hit.rows.height / 2));
+    assert_eq!(app.work.qcursor, 79 - queue_half);
 }
 
 #[tokio::test]
@@ -534,7 +535,7 @@ async fn storage_is_account_wide_and_refreshes_independently_of_listing() {
 #[tokio::test]
 async fn file_styles_keep_status_labels_and_align_the_sidebar() {
     use ratatui::style::Color;
-    let (_home, mut app) = app();
+    let (home, mut app) = app();
     let mut items = vec![];
     for (name, dir, bytes, favourite, mark) in [
         ("Projects", true, 0, false, "Remote only"),
@@ -581,6 +582,13 @@ async fn file_styles_keep_status_labels_and_align_the_sidebar() {
         versions: 5 << 30,
         unfinished: 1 << 30,
     });
+    app.work.queue.enqueue(
+        crate::queue::Job::download(
+            entry("field-recording.flac", false),
+            home.path().join("Filen"),
+        )
+        .unwrap(),
+    );
     let mut term = Terminal::new(TestBackend::new(106, 21)).unwrap();
     term.draw(|f| view::draw(f, &mut app)).unwrap();
     let buf = term.backend().buffer();
@@ -602,9 +610,65 @@ async fn file_styles_keep_status_labels_and_align_the_sidebar() {
     assert!(buf.content.iter().any(|cell| cell.bg == Color::Blue));
     let screen = screen_at(&mut app, 106, 21);
     assert!(
-        screen.contains("╮ ╭") && screen.contains("2 Downloads") && screen.contains("Different"),
+        screen.contains("╮ ╭") && screen.contains("2 Notes") && screen.contains("Different"),
         "{screen}"
     );
+}
+
+#[tokio::test]
+async fn downloads_and_storage_share_a_bottom_row_and_mouse_focus_tracks_the_pane() {
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind as M};
+    let (home, mut app) = app();
+    let entries: Vec<_> = (0..12)
+        .map(|i| entry(&format!("file-{i:02}"), false))
+        .collect();
+    app.browser.install(prepare(entries.clone()).unwrap());
+    for e in entries {
+        app.work
+            .queue
+            .enqueue(crate::queue::Job::download(e, home.path().join("Filen")).unwrap());
+    }
+    let click = |r: ratatui::layout::Rect, dy: u16| MouseEvent {
+        kind: M::Down(MouseButton::Left),
+        column: r.x,
+        row: r.y + dy,
+        modifiers: KeyModifiers::NONE,
+    };
+    for (width, height) in [(100, 24), (120, 32), (90, 16)] {
+        let frame = screen_at(&mut app, width, height);
+        let rows: Vec<_> = frame.lines().collect();
+        let d = app.hit.downloads;
+        assert!(app.hit.files.bottom() <= d.top() && app.hit.files.x == d.x);
+        assert!(
+            rows[usize::from(d.y)].contains("Downloads")
+                && rows[usize::from(d.y)].contains("Storage"),
+            "{frame}"
+        );
+        assert_eq!(
+            rows[usize::from(d.bottom() - 1)].chars().last(),
+            Some('╯'),
+            "{frame}"
+        );
+    }
+    screen_at(&mut app, 120, 32);
+    app.files_mouse(click(app.hit.download_rows, 1));
+    assert!(app.downloads_focus && app.work.qcursor == 1);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char(' '));
+    assert_eq!(app.work.qcursor, 2);
+    assert_eq!(app.work.queue.rows().len(), 13);
+    assert_eq!(app.browser.table.selected(), Some(0));
+    screen_at(&mut app, 60, 18);
+    app.files_mouse(click(app.hit.rows, 1));
+    assert!(!app.downloads_focus);
+    assert_eq!(app.browser.table.selected(), Some(1));
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(app.browser.selection.as_ref().unwrap().len(), 1);
+    assert_eq!(app.work.qcursor, 2);
+    assert!(app.remote.0.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -668,7 +732,7 @@ async fn reveal_uses_the_highlighted_local_path_not_marks_or_uploads() {
     assert!(app.work.dialog.is_none());
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('d'));
-    press(&mut app, KeyCode::Char('2'));
+    press(&mut app, KeyCode::Tab);
     press(&mut app, KeyCode::Char('O'));
     assert!(matches!(app.work.file_manager.take(),Some(FileManager::Reveal(p)) if p==expected));
     assert!(!expected.exists());

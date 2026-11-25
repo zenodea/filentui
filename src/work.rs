@@ -246,11 +246,11 @@ impl App {
     pub fn queue_key(&mut self, k: KeyCode) {
         let id = self.work.queue.rows().get(self.work.qcursor).map(|r| r.id);
         match k {
-            KeyCode::Esc | KeyCode::Left => self.switch_tab(Tab::Files),
+            KeyCode::Esc | KeyCode::Left => self.downloads_focus = false,
             KeyCode::Down | KeyCode::Char('j') => self.qstep(1),
             KeyCode::Up | KeyCode::Char('k') => self.qstep(-1),
-            KeyCode::PageDown => self.qstep(self.hit.rows.height.max(1) as isize),
-            KeyCode::PageUp => self.qstep(-(self.hit.rows.height.max(1) as isize)),
+            KeyCode::PageDown => self.qstep(self.hit.download_rows.height.max(1) as isize),
+            KeyCode::PageUp => self.qstep(-(self.hit.download_rows.height.max(1) as isize)),
             KeyCode::Home => self.qstep(isize::MIN),
             KeyCode::End => self.qstep(isize::MAX),
             KeyCode::Char('x') | KeyCode::Delete => {
@@ -284,17 +284,19 @@ impl App {
     }
     pub fn reveal_selected(&mut self) {
         let path = match self.tab {
+            Tab::Files if self.downloads_focus => {
+                match self.work.queue.rows().get(self.work.qcursor) {
+                    Some(row) if row.download_path.is_none() => {
+                        self.status = "O reveals downloads, not upload sources".into();
+                        return;
+                    }
+                    row => row.and_then(|r| r.download_path).map(Path::to_owned),
+                }
+            }
             Tab::Files => self
                 .browser
                 .selected()
                 .map(|e| self.local_parent().join(&e.name)),
-            Tab::Queue => match self.work.queue.rows().get(self.work.qcursor) {
-                Some(row) if row.download_path.is_none() => {
-                    self.status = "O reveals downloads, not upload sources".into();
-                    return;
-                }
-                row => row.and_then(|r| r.download_path).map(Path::to_owned),
-            },
             Tab::Shares(_) | Tab::Notes => return,
         };
         if let Some(path) = path {
@@ -436,8 +438,9 @@ impl App {
         if matches!(self.tab, Tab::Shares(_) | Tab::Notes) {
             return;
         }
-        let current =
-            self.browser.selected().is_some_and(|x| x.id == e.id) && self.tab == Tab::Files;
+        let current = self.browser.selected().is_some_and(|x| x.id == e.id)
+            && self.tab == Tab::Files
+            && !self.downloads_focus;
         if (!current && (may_download || intent == Intent::Preview)) || self.work.dialog.is_some() {
             return;
         }

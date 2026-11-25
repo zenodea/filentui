@@ -1,92 +1,94 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 978 423" role="img" aria-labelledby="title desc">
 <title id="title">filentui · Files</title>
-<desc id="desc">Example file list with a selected favourite PDF, verified and changed local files, and account storage usage. All data is fictional.</desc>
+<desc id="desc">Files above Downloads on the left, with the selected PDF and account storage on the right. All data is fictional.</desc>
 <rect width="100%" height="100%" fill="#151a22"/>
 <g font-family="DejaVu Sans Mono,monospace" font-size="15" xml:space="preserve">
 <text x="12" y="27" textLength="90" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold"> ◆ FILEN  </text>
 <rect x="102" y="12" width="81" height="19" fill="#6ddadf"/>
 <text x="102" y="27" textLength="81" lengthAdjust="spacingAndGlyphs" fill="#10151c" font-weight="bold"> 1 Files </text>
-<text x="183" y="27" textLength="783" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> 2 Downloads  3 Shared with me  4 Shared with others                                   </text>
+<text x="183" y="27" textLength="783" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> 2 Notes  3 Shared with me  4 Shared with others                                       </text>
 <text x="12" y="46" textLength="36" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold">  › </text>
 <text x="48" y="46" textLength="63" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">Filen /</text>
-<text x="12" y="65" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">╭</text>
-<text x="21" y="65" textLength="162" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold"> Files · 6 · Name </text>
-<text x="183" y="65" textLength="459" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">──────────────────────────────────────────────────╮</text>
+<text x="12" y="65" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">╭</text>
+<text x="21" y="65" textLength="180" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold"> › Files · 6 · Name </text>
+<text x="201" y="65" textLength="441" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">────────────────────────────────────────────────╮</text>
 <text x="651" y="65" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">╭</text>
 <text x="660" y="65" textLength="90" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold"> Selected </text>
 <text x="750" y="65" textLength="216" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">───────────────────────╮</text>
-<text x="12" y="84" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="12" y="84" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
 <text x="30" y="84" textLength="594" lengthAdjust="spacingAndGlyphs" fill="#90a0b2" font-weight="bold">  Name                                        Size  Local         </text>
-<text x="633" y="84" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="633" y="84" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
 <text x="651" y="84" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
 <text x="669" y="84" textLength="144" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold">design-notes.pdf</text>
 <text x="957" y="84" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
-<text x="12" y="103" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="12" y="103" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
 <text x="30" y="103" textLength="468" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">  Projects/                                         </text>
 <text x="498" y="103" textLength="126" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">Remote only   </text>
-<text x="633" y="103" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="633" y="103" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
 <text x="651" y="103" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
 <text x="660" y="103" textLength="297" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> File · 2.3 MiB                  </text>
 <text x="957" y="103" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
-<text x="12" y="122" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="12" y="122" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
 <text x="30" y="122" textLength="468" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">  Receipts/                                         </text>
 <text x="498" y="122" textLength="126" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">Remote only   </text>
-<text x="633" y="122" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="633" y="122" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
 <text x="651" y="122" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
 <text x="957" y="122" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
-<text x="12" y="141" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="12" y="141" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
 <rect x="30" y="126" width="18" height="19" fill="#264f92"/>
 <text x="30" y="141" textLength="18" lengthAdjust="spacingAndGlyphs" fill="#ffffff" font-weight="bold">› </text>
 <rect x="48" y="126" width="18" height="19" fill="#264f92"/>
 <text x="48" y="141" textLength="18" lengthAdjust="spacingAndGlyphs" fill="#ff909d" font-weight="bold">♥ </text>
 <rect x="66" y="126" width="558" height="19" fill="#264f92"/>
 <text x="66" y="141" textLength="558" lengthAdjust="spacingAndGlyphs" fill="#ffffff" font-weight="bold">design-notes.pdf                       2.3 MiB  ✓ Matches     </text>
-<text x="633" y="141" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="633" y="141" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
 <text x="651" y="141" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
 <text x="660" y="141" textLength="297" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> Local: ✓ Matches                </text>
 <text x="957" y="141" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
-<text x="12" y="160" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="12" y="160" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
 <text x="21" y="160" textLength="477" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed">   field-recording.flac                    81.1 MiB  </text>
-<text x="498" y="160" textLength="126" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">Remote only   </text>
-<text x="633" y="160" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="498" y="160" textLength="126" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">Queued        </text>
+<text x="633" y="160" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
 <text x="651" y="160" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
 <text x="957" y="160" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
-<text x="12" y="179" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="12" y="179" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
 <text x="21" y="179" textLength="477" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed">   itinerary.md                            19.5 KiB  </text>
 <text x="498" y="179" textLength="126" lengthAdjust="spacingAndGlyphs" fill="#f4c878">Different     </text>
-<text x="633" y="179" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="633" y="179" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
 <text x="651" y="179" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
 <text x="669" y="179" textLength="279" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">i More details   o Open        </text>
 <text x="957" y="179" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
-<text x="12" y="198" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="12" y="198" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
 <text x="48" y="198" textLength="18" lengthAdjust="spacingAndGlyphs" fill="#ff909d">♥ </text>
 <text x="66" y="198" textLength="432" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed">lake-at-dusk.jpg                       5.5 MiB  </text>
 <text x="498" y="198" textLength="126" lengthAdjust="spacingAndGlyphs" fill="#79d498">✓ Matches     </text>
-<text x="633" y="198" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="633" y="198" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
 <text x="651" y="198" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
 <text x="957" y="198" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
-<text x="12" y="217" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
-<text x="633" y="217" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="12" y="217" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
+<text x="633" y="217" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
 <text x="651" y="217" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
 <text x="957" y="217" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
-<text x="12" y="236" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
-<text x="633" y="236" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="12" y="236" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
+<text x="633" y="236" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">│</text>
 <text x="651" y="236" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
 <text x="957" y="236" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
-<text x="12" y="255" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
-<text x="633" y="255" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="12" y="255" textLength="630" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">╰────────────────────────────────────────────────────────────────────╯</text>
 <text x="651" y="255" textLength="315" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">╰─────────────────────────────────╯</text>
-<text x="12" y="274" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
-<text x="633" y="274" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="12" y="274" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">╭</text>
+<text x="21" y="274" textLength="99" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold"> Downloads </text>
+<text x="120" y="274" textLength="522" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">─────────────────────────────────────────────────────────╮</text>
 <text x="651" y="274" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">╭</text>
 <text x="660" y="274" textLength="81" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold"> Storage </text>
 <text x="741" y="274" textLength="225" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">────────────────────────╮</text>
 <text x="12" y="293" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="30" y="293" textLength="594" lengthAdjust="spacingAndGlyphs" fill="#90a0b2" font-weight="bold">↓ Download / ↑ Upload             Status / progress               </text>
 <text x="633" y="293" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
 <text x="651" y="293" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
 <text x="669" y="293" textLength="180" lengthAdjust="spacingAndGlyphs" fill="#79d498">37.0 GiB / 100.0 GiB</text>
 <text x="957" y="293" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
 <text x="12" y="312" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
+<text x="21" y="312" textLength="612" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> ▸ ↓ field-recording.flac          Queued                           </text>
 <text x="633" y="312" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
 <text x="651" y="312" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">│</text>
 <text x="660" y="312" textLength="180" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> Capacity       37% </text>
@@ -108,19 +110,21 @@
 <text x="12" y="369" textLength="630" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">╰────────────────────────────────────────────────────────────────────╯</text>
 <text x="651" y="369" textLength="315" lengthAdjust="spacingAndGlyphs" fill="#90a0b2">╰─────────────────────────────────╯</text>
 <text x="12" y="388" textLength="27" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold"> › </text>
-<text x="39" y="388" textLength="927" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed">Ready                                                                                                  </text>
-<text x="21" y="407" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold">v</text>
-<text x="30" y="407" textLength="90" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> select   </text>
-<text x="120" y="407" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold">d</text>
-<text x="129" y="407" textLength="108" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> download   </text>
-<text x="237" y="407" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold">u</text>
-<text x="246" y="407" textLength="90" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> upload   </text>
-<text x="336" y="407" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold">s</text>
-<text x="345" y="407" textLength="72" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> sort   </text>
-<text x="417" y="407" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold">f</text>
-<text x="426" y="407" textLength="117" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> favourite   </text>
-<text x="543" y="407" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold">h</text>
-<text x="552" y="407" textLength="261" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> help                        </text>
-<text x="813" y="407" textLength="153" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">[i More details] </text>
+<text x="39" y="388" textLength="927" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed">1 pending · ↓ Download field-recording.flac · Queued  ·  Ready                                         </text>
+<text x="21" y="407" textLength="27" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold">Tab</text>
+<text x="48" y="407" textLength="117" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> downloads   </text>
+<text x="165" y="407" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold">v</text>
+<text x="174" y="407" textLength="90" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> select   </text>
+<text x="264" y="407" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold">d</text>
+<text x="273" y="407" textLength="108" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> download   </text>
+<text x="381" y="407" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold">u</text>
+<text x="390" y="407" textLength="90" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> upload   </text>
+<text x="480" y="407" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold">O</text>
+<text x="489" y="407" textLength="90" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> reveal   </text>
+<text x="579" y="407" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold">s</text>
+<text x="588" y="407" textLength="72" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> sort   </text>
+<text x="660" y="407" textLength="9" lengthAdjust="spacingAndGlyphs" fill="#6ddadf" font-weight="bold">f</text>
+<text x="669" y="407" textLength="153" lengthAdjust="spacingAndGlyphs" fill="#e3e7ed"> favourite       </text>
+<text x="822" y="407" textLength="144" lengthAdjust="spacingAndGlyphs" fill="#6ddadf">[i More details]</text>
 </g>
 </svg>

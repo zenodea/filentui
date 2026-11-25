@@ -185,6 +185,8 @@ impl Browser {
 
 impl App {
     pub fn switch_tab(&mut self, tab: Tab) {
+        // Selecting the Files tab always returns keyboard focus to its file list.
+        self.downloads_focus = false;
         if tab == self.tab {
             return;
         }

@@ -15,7 +15,8 @@ use browser::{Browser, prepare, visible};
 #[cfg(test)]
 use browser_tests::offline as remote;
 use crossterm::event::{
-    self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
+    self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+    MouseEventKind,
 };
 #[cfg(not(test))]
 use filen_tui::remote;
@@ -42,9 +43,8 @@ enum StorageState {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Files,
-    Queue,
-    Shares(Direction),
     Notes,
+    Shares(Direction),
 }
 
 enum Message {
@@ -67,6 +67,7 @@ enum Message {
 struct App {
     remote: Remote,
     tab: Tab,
+    downloads_focus: bool,
     shares: shares::Views,
     notes: notes::Notes,
     browser: Browser,
@@ -87,6 +88,7 @@ impl App {
         Self {
             work: work::Work::new(remote.clone(), home),
             tab: Tab::Files,
+            downloads_focus: false,
             shares: Default::default(),
             notes: Default::default(),
             browser: Browser::new(remote.root()),
@@ -244,15 +246,20 @@ impl App {
             if self.help {
                 self.help = false;
             } else if self.work.dialog.is_none() {
-                let half = (self.hit.rows.height / 2).max(1) as isize;
+                let viewport = if self.downloads_focus {
+                    self.hit.download_rows
+                } else {
+                    self.hit.rows
+                };
+                let half = (viewport.height / 2).max(1) as isize;
                 let delta = if c.eq_ignore_ascii_case(&'u') {
                     -half
                 } else {
                     half
                 };
                 match self.tab {
+                    Tab::Files if self.downloads_focus => self.qstep(delta),
                     Tab::Files => self.browser.step(delta),
-                    Tab::Queue => self.qstep(delta),
                     Tab::Shares(d) => self.shares.get(d).step(delta),
                     Tab::Notes => self.notes.step(delta),
                 }
@@ -271,20 +278,18 @@ impl App {
         }
         match key.code {
             KeyCode::Char('q') => return self.ask_quit(),
-            KeyCode::Tab | KeyCode::BackTab => self.switch_tab(if self.tab == Tab::Queue {
-                Tab::Files
-            } else {
-                Tab::Queue
-            }),
+            KeyCode::Tab | KeyCode::BackTab if self.tab == Tab::Files => {
+                self.downloads_focus = !self.downloads_focus;
+            }
+            KeyCode::Tab | KeyCode::BackTab => self.switch_tab(Tab::Files),
             KeyCode::Char('1') => self.switch_tab(Tab::Files),
-            KeyCode::Char('2') => self.switch_tab(Tab::Queue),
+            KeyCode::Char('2') => self.switch_tab(Tab::Notes),
             KeyCode::Char('3') => self.switch_tab(Tab::Shares(Direction::Incoming)),
             KeyCode::Char('4') => self.switch_tab(Tab::Shares(Direction::Outgoing)),
-            KeyCode::Char('5') => self.switch_tab(Tab::Notes),
             KeyCode::Char('h' | '?') => self.help = true,
             _ if self.tab == Tab::Notes => self.note_key(key),
             KeyCode::Char('O') => self.reveal_selected(),
-            code if self.tab == Tab::Queue => self.queue_key(code),
+            code if self.downloads_focus => self.queue_key(code),
             code if let Tab::Shares(direction) = self.tab => self.share_key(direction, code),
             KeyCode::Char('u') => self.work.file_manager = Some(work::FileManager::ChooseUploads),
             KeyCode::Char('d') => self.queue_selected(),
@@ -323,6 +328,51 @@ impl App {
             _ => {}
         }
         true
+    }
+    fn files_mouse(&mut self, m: MouseEvent) {
+        let inside = |r| contains(r, m.column, m.row);
+        match m.kind {
+            MouseEventKind::Down(MouseButton::Left) if inside(self.hit.downloads) => {
+                self.downloads_focus = true;
+                if inside(self.hit.download_rows) {
+                    let i = self.work.qoffset + usize::from(m.row - self.hit.download_rows.y);
+                    if i < self.work.queue.rows().len() {
+                        self.work.qcursor = i;
+                    }
+                }
+            }
+            MouseEventKind::Down(MouseButton::Left) if inside(self.hit.files) => {
+                self.downloads_focus = false;
+                if inside(self.hit.rows) {
+                    let i = self.browser.table.offset() + usize::from(m.row - self.hit.rows.y);
+                    if i < self.browser.rows().len() {
+                        self.browser.table.select(Some(i));
+                    }
+                }
+            }
+            MouseEventKind::Down(MouseButton::Left) if inside(self.hit.details) => {
+                if self.downloads_focus {
+                    self.downloads_focus = false;
+                } else {
+                    self.details = !self.details;
+                }
+            }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                let n = if m.kind == MouseEventKind::ScrollUp {
+                    -3
+                } else {
+                    3
+                };
+                if inside(self.hit.downloads) {
+                    self.downloads_focus = true;
+                    self.qstep(n);
+                } else if inside(self.hit.files) {
+                    self.downloads_focus = false;
+                    self.browser.step(n);
+                }
+            }
+            _ => {}
+        }
     }
     fn run(&mut self) -> Result<()> {
         let mut session = Session::enter()?;
@@ -408,39 +458,7 @@ impl App {
                             kind if let Tab::Shares(d) = self.tab => {
                                 self.share_mouse(d, kind, m.column, m.row)
                             }
-                            MouseEventKind::ScrollUp if self.tab == Tab::Queue => self.qstep(-3),
-                            MouseEventKind::ScrollDown if self.tab == Tab::Queue => self.qstep(3),
-                            MouseEventKind::Down(MouseButton::Left)
-                                if self.tab == Tab::Queue
-                                    && contains(self.hit.rows, m.column, m.row) =>
-                            {
-                                self.work.qcursor =
-                                    self.work.qoffset + (m.row - self.hit.rows.y) as usize
-                            }
-                            MouseEventKind::Down(MouseButton::Left)
-                                if self.tab == Tab::Queue
-                                    && contains(self.hit.details, m.column, m.row) =>
-                            {
-                                self.switch_tab(Tab::Files)
-                            }
-                            _ if self.tab == Tab::Queue => continue,
-                            MouseEventKind::ScrollUp => self.browser.step(-3),
-                            MouseEventKind::ScrollDown => self.browser.step(3),
-                            MouseEventKind::Down(MouseButton::Left)
-                                if contains(self.hit.details, m.column, m.row) =>
-                            {
-                                self.details = !self.details
-                            }
-                            MouseEventKind::Down(MouseButton::Left)
-                                if contains(self.hit.rows, m.column, m.row) =>
-                            {
-                                let i = self.browser.table.offset()
-                                    + (m.row - self.hit.rows.y) as usize;
-                                if i < self.browser.rows().len() {
-                                    self.browser.table.select(Some(i));
-                                }
-                            }
-                            _ => continue,
+                            _ => self.files_mouse(m),
                         }
                         dirty = true;
                     }

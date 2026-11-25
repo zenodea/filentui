@@ -2,7 +2,7 @@
 
 A keyboard-driven Filen Drive browser for Linux. Browse your account, see which local files match, and queue uploads and downloads without syncing or deleting unrelated files. Downloads mirror the selected **path** under `~/Filen/`, not the contents of the whole drive.
 
-![Files view with a selected PDF, local match indicators, and storage usage (example data)](docs/files-view.svg)
+![Files above Downloads, with selected file details above Storage (example data)](docs/files-view.svg)
 
 ## Install and run
 
@@ -49,9 +49,9 @@ Optional tools, only needed for their respective actions:
 | `o` / `p` | Open externally / preview. If the local copy isn't verified, explicitly confirm a download first |
 | `O` (Shift+O) | Reveal the highlighted local copy in Yazi: select the file or enter the folder. Also works on a download or its expanded child in **Downloads**. If Yazi isn’t installed, open the containing folder in the desktop file manager. |
 | `r` / `V` | Refresh the listing and storage usage / verify the highlighted entry, including a folder’s descendants |
-| `1` / `2` | Files / Downloads. `Tab` switches between them. |
+| `1` / `2` | Files / Notes |
+| `Tab` / `Shift+Tab` | In Files, move focus between the file list and the Downloads pane. `Esc` in Downloads returns to the list. |
 | `3` / `4` | Shared with me / Shared with others. You can also click any tab label. |
-| `5` | Filen Notes |
 | `h` / `?`, `q` | Help / quit |
 
 In **Files**, the sidebar shows account capacity, including space used by versions and unfinished uploads, below the selected item. Short terminals show a smaller gauge; narrow terminals show a storage summary in More details (`i`). Usage comes from Filen at launch and on `r`, not from scanning your files. `[*]` means marked for an action, `♥` means favourite, and `✓` means verified locally. Filtering never queues a hidden row.
@@ -60,9 +60,9 @@ In **Files**, the sidebar shows account capacity, including space used by versio
 
 The **Shared** tabs list direct shares with Filen users, not public links. Enter folders, inspect files with `i`, or press `r` to refresh. They’re browse-only: no transfers, creating shares, or revoking access from those tabs.
 
-**Downloads** tracks both downloads (`↓`) and uploads (`↑`). In this tab, `Space` expands a job, `Enter` resolves a conflict or expands, and `x` cancels a job or removes a finished row. A conflict releases the transfer slot so other ready jobs can proceed. `Enter` defaults to **Keep local** for downloads or **Skip** for uploads. Use uppercase `R` to explicitly replace, or `n` to enter another upload name. The queue is session-only. Quitting with unfinished work requires confirmation.
+**Downloads** sits below the file list, aligned with **Storage** on wide screens. It tracks both downloads (`↓`) and uploads (`↑`). Press `Tab` or click the pane to use its controls: `Space` expands a job, `Enter` resolves a conflict or expands, and `x` cancels a job or removes a finished row. A conflict releases the transfer slot so other ready jobs can proceed. `Enter` defaults to **Keep local** for downloads or **Skip** for uploads. Use uppercase `R` to explicitly replace, or `n` to enter another upload name. The queue is session-only. Quitting with unfinished work requires confirmation.
 
-## Filen Notes (`5`)
+## Filen Notes (`2`)
 
 The Notes tab lists your active Filen notes, most recently edited first. It doesn't create a local copy unless you ask.
 

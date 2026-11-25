@@ -16,7 +16,10 @@ use ratatui::{
 const ACCENT: Color = Color::Cyan;
 #[derive(Default)]
 pub struct Hit {
+    pub files: Rect,
     pub rows: Rect,
+    pub downloads: Rect,
+    pub download_rows: Rect,
     pub details: Rect,
     pub image: Rect,
     tabs: Vec<(Tab, Rect)>,
@@ -109,55 +112,28 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Constraint::Length(1),
     ])
     .areas(area);
-    let short = area.width < 81;
-    let compact = area.width < 44;
-    let tiny = area.width < 30;
-    let brand = caption(if area.width < 54 { "" } else { " ◆ FILEN  " });
+    let labels = match area.width {
+        58.. => [
+            " 1 Files ",
+            " 2 Notes ",
+            " 3 Shared with me ",
+            " 4 Shared with others ",
+        ],
+        26.. => ["1 Files", " 2 Notes", " 3 In", " 4 Out"],
+        _ => ["1 F", " 2 Notes", " 3 In", " 4 Out"],
+    };
+    let brand = caption(if area.width >= 68 { " ◆ FILEN  " } else { "" });
     let mut x = top.x + brand.width() as u16;
     let mut tabs = vec![brand];
     for (tab, label) in [
-        (
-            Tab::Files,
-            if tiny {
-                "1 F"
-            } else if compact {
-                "1 Files"
-            } else {
-                " 1 Files "
-            },
-        ),
-        (Tab::Queue, if compact { " 2 ↓" } else { " 2 Downloads " }),
-        (
-            Tab::Shares(Direction::Incoming),
-            if compact {
-                " 3 In"
-            } else if short {
-                " 3 In "
-            } else {
-                " 3 Shared with me "
-            },
-        ),
-        (
-            Tab::Shares(Direction::Outgoing),
-            if compact {
-                " 4 Out"
-            } else if short {
-                " 4 Out "
-            } else {
-                " 4 Shared with others "
-            },
-        ),
-        (
-            Tab::Notes,
-            if tiny {
-                " 5 N"
-            } else if compact {
-                " 5 Notes"
-            } else {
-                " 5 Notes "
-            },
-        ),
-    ] {
+        Tab::Files,
+        Tab::Notes,
+        Tab::Shares(Direction::Incoming),
+        Tab::Shares(Direction::Outgoing),
+    ]
+    .into_iter()
+    .zip(labels)
+    {
         let span = Span::styled(
             label,
             if app.tab == tab {
@@ -201,35 +177,34 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         }
         return;
     }
-    let (files, side) = if area.width >= 88 {
-        let [left, right] = Layout::horizontal([Constraint::Fill(2), Constraint::Fill(1)])
-            .spacing(1)
-            .areas(body);
-        (left, right)
-    } else if app.details {
-        (Rect::default(), body)
-    } else {
-        (body, Rect::default())
+    let lower_height = match body.height {
+        16.. => 6,
+        12.. => 4,
+        7.. => 3,
+        _ if app.downloads_focus => 3,
+        _ => 1,
     };
-    if app.tab == Tab::Queue {
-        queue_view(f, app, body);
+    let [upper, lower] = Layout::vertical([Constraint::Fill(1), Constraint::Length(lower_height)])
+        .spacing(u16::from(body.height >= 18))
+        .areas(body);
+    if body.width >= 88 {
+        let columns = Layout::horizontal([Constraint::Fill(2), Constraint::Fill(1)]).spacing(1);
+        let [files, selected] = columns.areas(upper);
+        let [downloads, quota] = columns.areas(lower);
+        file_list(f, app, files);
+        details(f, app, selected);
+        queue_view(f, app, downloads);
+        storage::draw(f, &app.storage, quota);
     } else {
-        if files.width > 0 {
-            file_list(f, app, files);
-        }
-        if side.width > 0 {
-            let height = match (files.width > 0, side.height) {
-                (true, 16..) => 6, // capacity and both breakdown rows
-                (true, 12..) => 4,
-                _ => 1, // compact summary; keep room for details and preview
-            };
+        if app.details && !app.downloads_focus {
             let [selected, quota] =
-                Layout::vertical([Constraint::Fill(1), Constraint::Length(height)])
-                    .spacing(u16::from(side.height >= 18))
-                    .areas(side);
+                Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(upper);
             details(f, app, selected);
             storage::draw(f, &app.storage, quota);
+        } else {
+            file_list(f, app, upper);
         }
+        queue_view(f, app, lower);
     }
     let status_text = if app.browser.loading {
         "Loading folder…"
@@ -251,18 +226,29 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         ])),
         status,
     );
-    let [keys, details] =
-        Layout::horizontal([Constraint::Fill(1), Constraint::Length(17)]).areas(foot);
-    let hints: &[(&str, &str)] = if app.tab == Tab::Queue {
+    let detail_hint = if app.downloads_focus {
+        ""
+    } else if foot.width < 45 {
+        "[i]"
+    } else {
+        "[i More details]"
+    };
+    let [keys, details] = Layout::horizontal([
+        Constraint::Fill(1),
+        Constraint::Length(detail_hint.len() as u16),
+    ])
+    .areas(foot);
+    let hints: &[(&str, &str)] = if app.downloads_focus {
         &[
+            ("Tab", "files"),
             ("Enter", "resolve/expand"),
             ("x", "cancel"),
             ("O", "reveal"),
-            ("Tab", "files"),
             ("h", "help"),
         ]
     } else if app.browser.selection.is_some() {
         &[
+            ("Tab", "downloads"),
             ("v/Space", "mark"),
             ("d", "download marked"),
             ("Esc", "clear"),
@@ -270,6 +256,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         ]
     } else {
         &[
+            ("Tab", "downloads"),
             ("v", "select"),
             ("d", "download"),
             ("u", "upload"),
@@ -281,12 +268,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     };
     f.render_widget(shortcuts(hints, keys.width), keys);
     f.render_widget(
-        Paragraph::new(if app.tab == Tab::Queue {
-            "[Tab Files]"
-        } else {
-            "[i More details]"
-        })
-        .style(Style::default().fg(ACCENT)),
+        Paragraph::new(detail_hint).style(Style::default().fg(ACCENT)),
         details,
     );
     app.hit.details = details;
@@ -307,9 +289,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 "r / V         Refresh list and storage / verify file or folder\n",
                 "s             Sort by name / most recent\n",
                 "f / F         Toggle favourite / filter this folder’s favourites\n",
-                "1/2 · Tab     Files / Downloads\n",
+                "1/2           Files / Notes\n",
                 "3/4           Shared with me / Shared with others (browse only)\n",
-                "5             Filen Notes\n",
+                "Tab           Focus Downloads / Files\n",
                 "Downloads     Enter resolves conflicts or expands a job\n",
                 "              Space expands a job; x cancels/removes\n",
                 "q             Quit\n\nPress any key to return.",
@@ -319,42 +301,79 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 }
 
 fn queue_view(f: &mut Frame, app: &mut App, area: Rect) {
-    let block = panel(" Downloads ", area);
-    let inner = block.inner(area);
-    f.render_widget(block, area);
-    let [heading, data] =
-        Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
-    app.hit.rows = data;
+    app.hit.downloads = area;
     let rows = app.work.queue.rows();
     app.work.qcursor = app.work.qcursor.min(rows.len().saturating_sub(1));
+    if area.height == 1 {
+        let [label, data] =
+            Layout::horizontal([Constraint::Length(11), Constraint::Fill(1)]).areas(area);
+        f.render_widget(Line::from(caption("Downloads: ")), label);
+        app.hit.download_rows = data;
+        app.work.qoffset = app.work.qcursor;
+        if let Some(r) = rows.get(app.work.qcursor) {
+            let [name, progress] = Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)])
+                .spacing(1)
+                .areas(data);
+            f.render_widget(Line::raw(r.text), name);
+            f.render_widget(
+                Line::styled(r.detail.as_str(), status_style(&r.detail)),
+                progress,
+            );
+        } else {
+            f.render_widget(Line::styled("No transfers yet", dim()), data);
+        }
+        return;
+    }
+    let active = app.downloads_focus;
+    let mut block = focus_panel(
+        if active {
+            " › Downloads "
+        } else {
+            " Downloads "
+        },
+        area,
+        active,
+    );
+    let inner = block.inner(area);
+    let narrow = inner.width < 52;
+    let headers = if narrow {
+        let detail = rows
+            .get(app.work.qcursor)
+            .map(|r| {
+                if r.detail.is_empty() {
+                    "Local path".into()
+                } else {
+                    r.detail
+                }
+            })
+            .unwrap_or_default();
+        // With only one data line, the lower border doubles as the progress line.
+        if inner.height == 1 && !detail.is_empty() {
+            block = block.title_bottom(format!(" {detail} "));
+        }
+        [detail, String::new()]
+    } else {
+        ["↓ Download / ↑ Upload".into(), "Status / progress".into()]
+    };
+    f.render_widget(block, area);
+    let header = inner.height >= 2 && !rows.is_empty();
+    let [_, data] =
+        Layout::vertical([Constraint::Length(u16::from(header)), Constraint::Fill(1)]).areas(inner);
+    app.hit.download_rows = data;
     app.work.qoffset = scroll(app.work.qoffset, app.work.qcursor, data.height as usize);
     if rows.is_empty() {
-        f.render_widget(Line::from(caption("No transfers yet")), heading);
         f.render_widget(
-            Paragraph::new("From Files, press d to download or u to upload.")
-                .wrap(Wrap { trim: false })
-                .style(dim()),
+            Paragraph::new("No transfers yet\nFrom Files, press d to download or u to upload.")
+                .style(dim())
+                .wrap(Wrap { trim: false }),
             data,
         );
         return;
     }
-    let narrow = inner.width < 52;
-    // On narrow terminals, put the cursor's status above the list instead of clipping filenames.
-    let (widths, headers) = if narrow {
-        let detail = rows
-            .get(app.work.qcursor)
-            .map(|r| r.detail)
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "Local path".into());
-        (
-            [Constraint::Fill(1), Constraint::Length(0)],
-            [detail, String::new()],
-        )
+    let widths = if narrow {
+        [Constraint::Fill(1), Constraint::Length(0)]
     } else {
-        (
-            [Constraint::Percentage(48), Constraint::Fill(1)],
-            ["↓ Download / ↑ Upload".into(), "Status / progress".into()],
-        )
+        [Constraint::Percentage(48), Constraint::Fill(1)]
     };
     let lines = rows
         .into_iter()
@@ -363,27 +382,39 @@ fn queue_view(f: &mut Frame, app: &mut App, area: Rect) {
         .take(data.height as usize)
         .map(|(i, r)| {
             let selected = i == app.work.qcursor;
-            let style = if selected {
+            let style = if selected && active {
                 Style::default()
             } else {
                 status_style(&r.detail)
             };
-            Row::new([Line::raw(r.text), Line::styled(r.detail, style)]).style(if selected {
-                focused()
-            } else {
-                Style::default()
-            })
+            Row::new([Line::raw(r.text), Line::styled(r.detail, style)]).style(
+                if selected && active {
+                    focused()
+                } else {
+                    Style::default()
+                },
+            )
         });
-    f.render_widget(
-        Table::new(lines, widths)
-            .column_spacing(if narrow { 0 } else { 2 })
-            .header(Row::new(headers).style(dim().add_modifier(Modifier::BOLD))),
-        inner,
-    );
+    let mut table = Table::new(lines, widths).column_spacing(if narrow { 0 } else { 2 });
+    if header {
+        table = table.header(Row::new(headers).style(dim().add_modifier(Modifier::BOLD)));
+    }
+    f.render_widget(table, inner);
+}
+fn focus_panel<'a>(title: impl Into<Line<'a>>, area: Rect, active: bool) -> Block<'a> {
+    let block = panel(title, area);
+    if active {
+        block.border_style(Style::default().fg(ACCENT))
+    } else {
+        block
+    }
 }
 fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
+    app.hit.files = area;
+    let active = !app.downloads_focus;
     let mut title = format!(
-        " {} · {} · {}",
+        " {}{} · {} · {}",
+        if active { "› " } else { "" },
         if app.browser.favourites_only() {
             "Favourites"
         } else {
@@ -396,13 +427,12 @@ fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
         title.push_str(&format!(" · {} marked", ids.len()));
     }
     title.push(' ');
-    let block = panel(title, area);
+    let block = focus_panel(title, area, active);
     let inner = block.inner(area);
     f.render_widget(block, area);
-    if inner.height == 0 {
-        return;
-    }
-    let rows_area = Rect::new(inner.x, inner.y + 1, inner.width, inner.height - 1);
+    let header = inner.height >= 2;
+    let [_, rows_area] =
+        Layout::vertical([Constraint::Length(u16::from(header)), Constraint::Fill(1)]).areas(inner);
     app.hit.rows = rows_area;
     let selected = app.browser.table.selected().unwrap_or(0);
     let offset = scroll(
@@ -460,14 +490,14 @@ fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
                 .right_aligned(),
                 Line::styled(
                     status,
-                    if selected == i {
+                    if selected == i && active {
                         Style::default()
                     } else {
                         status_style(status)
                     },
                 ),
             ])
-            .style(if i == selected {
+            .style(if i == selected && active {
                 focused()
             } else if e.is_dir {
                 Style::default().fg(ACCENT)
@@ -488,17 +518,18 @@ fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
             Constraint::Length(7),
         ]
     };
-    f.render_widget(
-        Table::new(rows, widths).column_spacing(2).header(
+    let mut table = Table::new(rows, widths).column_spacing(2);
+    if header {
+        table = table.header(
             Row::new([
                 Line::raw("  Name"),
                 Line::raw("Size").right_aligned(),
                 Line::raw("Local"),
             ])
             .style(dim().add_modifier(Modifier::BOLD)),
-        ),
-        inner,
-    );
+        );
+    }
+    f.render_widget(table, inner);
     if app.browser.rows().len() == 0 && !app.browser.loading {
         f.render_widget(
             Paragraph::new(if app.status.starts_with("List failed:") {
@@ -572,8 +603,9 @@ fn details(f: &mut Frame, app: &mut App, area: Rect) {
             })
             .sum::<usize>()
             + 1;
+        let reserve = if inner.height >= 5 { 2 } else { 0 };
         let [text, image] = Layout::vertical([
-            Constraint::Length(height.min(usize::from(inner.height.saturating_sub(2))) as u16),
+            Constraint::Length(height.min(usize::from(inner.height - reserve)) as u16),
             Constraint::Fill(1),
         ])
         .areas(inner);

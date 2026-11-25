@@ -32,7 +32,7 @@ async fn finish(app: &mut App) {
 }
 
 async fn enter(app: &mut App) {
-    press(app, K::Char('5'));
+    press(app, K::Char('2'));
     assert!(app.tab == Tab::Notes);
     finish(app).await;
     if let Some(scan) = app.notes.scan.take() {

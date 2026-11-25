@@ -56,9 +56,9 @@ async fn browsing_uses_the_share_handle_and_preserves_each_tab() {
     press(&mut app, KeyCode::Char('1'));
     assert_eq!(app.browser.selected().unwrap().id, "personal2");
     press(&mut app, KeyCode::Tab);
-    assert!(app.tab == Tab::Queue);
+    assert!(app.tab == Tab::Files && app.downloads_focus);
     press(&mut app, KeyCode::Tab);
-    assert!(app.tab == Tab::Files);
+    assert!(app.tab == Tab::Files && !app.downloads_focus);
     assert_eq!(
         *app.remote.0.lock().unwrap(),
         [
@@ -103,7 +103,7 @@ async fn both_share_tabs_are_discoverable_at_minimum_width() {
         press(&mut app, KeyCode::Char(key));
         let view = screen(&mut app, 25);
         let header = view.lines().next().unwrap();
-        for label in ["1 F", "2 ↓", "3 In", "4 Out", "5 N"] {
+        for label in ["1 F", "2 N", "3 In", "4 Out"] {
             assert!(header.contains(label), "{header}");
         }
         assert!(view.contains(title), "{view}");
@@ -117,25 +117,31 @@ async fn rendered_tab_labels_are_mouse_targets_after_resize() {
         let frame = screen(&mut app, width);
         let header = frame.lines().next().unwrap();
         assert!(
-            header.contains(if width < 44 { "2 ↓" } else { "2 Downloads" }),
+            !header.contains("Downloads") && !header.contains('5'),
             "{header}"
         );
-        assert!(
-            header.contains(if width < 81 {
-                "4 Out"
-            } else {
-                "4 Shared with others"
-            }),
-            "{header}"
-        );
+        if width >= 30 {
+            assert!(
+                header.contains("1 Files") && header.contains("2 Notes"),
+                "{header}"
+            );
+        }
+        if width >= 81 {
+            assert!(
+                header.contains("3 Shared with me") && header.contains("4 Shared with others"),
+                "{header}"
+            );
+        }
+        let mut previous = None;
         for (digit, tab) in [
             ('1', Tab::Files),
-            ('2', Tab::Queue),
+            ('2', Tab::Notes),
             ('3', Tab::Shares(Direction::Incoming)),
             ('4', Tab::Shares(Direction::Outgoing)),
-            ('5', Tab::Notes),
         ] {
             let x = header.chars().position(|c| c == digit).unwrap() as u16;
+            assert!(previous.is_none_or(|last| x > last));
+            previous = Some(x);
             assert!(app.hit.tab_at(x, 0) == Some(tab));
             assert!(app.hit.tab_at(x, 1).is_none());
         }
