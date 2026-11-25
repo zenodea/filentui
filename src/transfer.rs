@@ -10,6 +10,7 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 mod checks;
+mod evidence;
 mod io;
 mod local;
 #[cfg(test)]
@@ -72,7 +73,7 @@ type Events = Arc<dyn Fn(Event) + Send + Sync>;
 // without SDK credentials, a live service, or a second worker implementation.
 trait Storage {
     async fn list(&self, dir: &Entry) -> Result<Vec<Entry>>;
-    async fn mkdir(&self, dir: &Entry, name: &str) -> Result<Entry>;
+    async fn mkdir(&self, dir: &Entry, name: &str, cancel: &CancellationToken) -> Result<Entry>;
     async fn download(
         &self,
         file: &Entry,
@@ -94,8 +95,8 @@ impl Storage for Remote {
     async fn list(&self, dir: &Entry) -> Result<Vec<Entry>> {
         Remote::list(self, dir).await
     }
-    async fn mkdir(&self, dir: &Entry, name: &str) -> Result<Entry> {
-        Remote::mkdir(self, dir, name).await
+    async fn mkdir(&self, dir: &Entry, name: &str, cancel: &CancellationToken) -> Result<Entry> {
+        Remote::mkdir(self, dir, name, cancel).await
     }
     async fn download(
         &self,

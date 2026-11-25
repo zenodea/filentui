@@ -52,7 +52,7 @@ pub(super) async fn download(
         e.size,
         stamp.len
     );
-    if let Some(expected) = checks.expected(e) {
+    if let Some(expected) = checks.expected(e).await {
         ensure!(
             expected.eq_ignore_ascii_case(&digest),
             "download failed BLAKE3 verification"
@@ -79,7 +79,7 @@ pub(super) async fn download(
     } else {
         temp.persist(place.anchored())?;
     }
-    checks.downloaded(e, digest);
+    checks.downloaded(e, digest).await;
     events(Event::Checked {
         entry: e.clone(),
         path: path.to_owned(),
@@ -123,7 +123,7 @@ pub(super) async fn upload(
         collision = Collision::Replace(e.id);
     }
     if item.dir {
-        return Ok(Step::Dir(r.mkdir(parent, name).await?));
+        return Ok(Step::Dir(r.mkdir(parent, name, cancel).await?));
     }
     let file = place.open_file()?;
     r.upload(

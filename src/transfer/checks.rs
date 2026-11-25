@@ -9,21 +9,55 @@ pub enum Status {
     Unverified,
 }
 
-/// Session evidence for old files without a BLAKE3 field. Filen assigns a new
-/// revision UUID on content replacement. Neither names nor timestamps are keys.
+/// Evidence for old files without a BLAKE3 field. Filen assigns a new revision
+/// UUID on replacement. Neither names nor timestamps are keys. Default is RAM only.
 #[derive(Clone, Default)]
 pub struct Checks {
     downloads: Arc<Mutex<HashMap<String, String>>>,
+    state: Option<PathBuf>,
 }
 impl Checks {
-    pub(super) fn expected(&self, e: &Entry) -> Option<String> {
-        e.hash
+    /// `dir` is the full application state directory, not XDG_STATE_HOME itself.
+    /// Access is lazy and best-effort; the UI thread never opens or creates it.
+    pub fn with_state(dir: PathBuf) -> Self {
+        Self {
+            state: Some(dir),
+            ..Self::default()
+        }
+    }
+    pub(super) async fn expected(&self, e: &Entry) -> Option<String> {
+        if let Some(hash) = e
+            .hash
             .clone()
             .or_else(|| self.downloads.lock().unwrap().get(&e.id).cloned())
+        {
+            return Some(hash);
+        }
+        let dir = self.state.clone()?;
+        let key = evidence::key(&e.id)?;
+        let hash = tokio::task::spawn_blocking(move || evidence::read(&dir, key))
+            .await
+            .ok()?
+            .ok()?;
+        self.downloads
+            .lock()
+            .unwrap()
+            .insert(e.id.clone(), hash.clone());
+        Some(hash)
     }
-    pub(super) fn downloaded(&self, e: &Entry, digest: String) {
-        if e.hash.is_none() && !e.id.is_empty() {
-            self.downloads.lock().unwrap().insert(e.id.clone(), digest);
+    pub(super) async fn downloaded(&self, e: &Entry, digest: String) {
+        if e.hash.is_some() || e.id.is_empty() {
+            return;
+        }
+        self.downloads
+            .lock()
+            .unwrap()
+            .insert(e.id.clone(), digest.clone());
+        if let Some(dir) = self.state.clone()
+            && let Some(key) = evidence::key(&e.id)
+        {
+            // Failure to retain evidence across sessions must not fail the transfer.
+            let _ = tokio::task::spawn_blocking(move || evidence::store(&dir, key, &digest)).await;
         }
     }
     /// Cheap structural checks first. A present directory is *not* verified by
@@ -47,7 +81,7 @@ impl Checks {
         if stamp.kind != Kind::File || stamp.len != e.size {
             return Ok(Status::Different);
         }
-        let Some(expected) = self.expected(e) else {
+        let Some(expected) = self.expected(e).await else {
             return Ok(Status::Unverified);
         };
         let f = place.open_file()?;

@@ -144,7 +144,7 @@ impl Place {
         Ok(this.dev() == other.dev() && this.ino() == other.ino())
     }
 }
-fn child_dir(parent: &File, name: &OsStr, create: bool) -> io::Result<File> {
+pub(super) fn child_dir(parent: &File, name: &OsStr, create: bool) -> io::Result<File> {
     let open = || {
         fs::openat(
             parent,

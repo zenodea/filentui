@@ -56,7 +56,7 @@ impl Storage for Memory {
             .cloned()
             .unwrap_or_default())
     }
-    async fn mkdir(&self, parent: &Entry, name: &str) -> Result<Entry> {
+    async fn mkdir(&self, parent: &Entry, name: &str, _: &CancellationToken) -> Result<Entry> {
         let e = dir(name);
         self.put(parent, &e, b"");
         Ok(e)
@@ -287,6 +287,97 @@ async fn hashless_evidence_requires_a_completed_download_of_that_revision() -> R
     assert_eq!(c.file(&e, &p).await?, Status::Unverified);
     Ok(())
 }
+#[tokio::test]
+async fn private_evidence_survives_restart_but_only_after_a_completed_download() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempdir()?;
+    let target = tmp.path().join("mirror");
+    let state = tmp.path().join("state/filen-tui");
+    let r = Memory::default();
+    let mut e = file("old-revision-1", "private-name.pdf", b"abc");
+    e.hash = None;
+    let mut j = Job::download(e.clone(), target.clone())?;
+    let c = Checks::with_state(state.clone());
+    r.put(&dir("root"), &e, b"short");
+    assert!(run(&mut j, &r, &c, None).await.is_err());
+    assert!(!state.exists());
+    r.bytes
+        .lock()
+        .unwrap()
+        .insert(e.id.clone(), b"abc".to_vec());
+    assert!(matches!(
+        run(&mut j, &r, &c, None).await?,
+        Outcome::Complete
+    ));
+    drop(c);
+    let path = target.join(&e.name);
+    let fresh = Checks::with_state(state.clone());
+    assert_eq!(fresh.file(&e, &path).await?, Status::Verified);
+    let record = fs::read_dir(&state)?.next().unwrap()?.path();
+    assert_eq!(fs::metadata(&state)?.permissions().mode() & 0o777, 0o700);
+    assert_eq!(fs::metadata(&record)?.permissions().mode() & 0o777, 0o600);
+    assert!(
+        !record
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .contains(&e.name)
+    );
+    assert_eq!(fs::metadata(&record)?.len(), 64); // Two digests; no names or paths.
+    let mut next = e.clone();
+    next.id = "old-revision-2".into();
+    let renamed = state.join(format!("revision-v1-{}", blake3::hash(next.id.as_bytes())));
+    fs::rename(record, renamed)?;
+    assert_eq!(fresh.file(&next, &path).await?, Status::Unverified);
+    assert_eq!(Checks::default().file(&e, &path).await?, Status::Unverified);
+    fs::write(&path, b"xyz")?;
+    assert_eq!(fresh.file(&e, &path).await?, Status::Different);
+    Ok(())
+}
+#[tokio::test]
+async fn untrusted_disk_state_is_ignored_without_losing_in_memory_verification() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempdir()?;
+    let state = tmp.path().join("filen-tui");
+    let path = tmp.path().join("plaintext");
+    let mut e = file("rev", "remote-name", b"abc");
+    e.hash = None;
+    fs::write(&path, b"abc")?;
+    let digest = blake3::hash(b"abc").to_hex().to_string();
+    let c = Checks::with_state(state.clone());
+    c.downloaded(&e, digest.clone()).await;
+    let record = fs::read_dir(&state)?.next().unwrap()?.path();
+    let lookup = || async { Checks::with_state(state.clone()).file(&e, &path).await };
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o777))?;
+    assert_eq!(lookup().await?, Status::Unverified);
+    let mut other = e.clone();
+    other.id = "new-rev".into();
+    c.downloaded(&other, digest.clone()).await;
+    assert_eq!(fs::read_dir(&state)?.count(), 1);
+    assert_eq!(c.file(&other, &path).await?, Status::Verified);
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o700))?;
+    fs::set_permissions(&record, fs::Permissions::from_mode(0o666))?;
+    assert_eq!(lookup().await?, Status::Unverified);
+    fs::set_permissions(&record, fs::Permissions::from_mode(0o600))?;
+    let forged = tmp.path().join("link-target");
+    fs::hard_link(&record, &forged)?;
+    assert_eq!(lookup().await?, Status::Unverified);
+    fs::remove_file(&record)?;
+    symlink(&forged, &record)?;
+    assert_eq!(lookup().await?, Status::Unverified);
+    let link = tmp.path().join("linked-dir");
+    symlink(&state, &link)?;
+    assert_eq!(
+        Checks::with_state(link).file(&e, &path).await?,
+        Status::Unverified
+    );
+    other.id = "../outside".into();
+    c.downloaded(&other, digest).await;
+    assert!(!tmp.path().join("outside").exists());
+    assert_eq!(fs::read_dir(&state)?.count(), 1);
+    Ok(())
+}
+
 #[tokio::test]
 async fn replaces_only_the_observed_file_and_never_follows_links() -> Result<()> {
     let r = Memory::default();
