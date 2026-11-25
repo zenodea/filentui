@@ -206,6 +206,37 @@ impl Item {
         }
     }
 
+    fn finish(&mut self, result: Result<RunResult, tokio::task::JoinError>, tick: &mut Tick) {
+        self.state = match result {
+            // Once the destination acknowledged the commit, cancellation can't undo it.
+            Ok((_, Ok(Outcome::Complete))) => State::Finished,
+            Ok((_, Ok(Outcome::Blocked(_)))) if matches!(self.state, State::Cancelling) => {
+                State::Cancelled
+            }
+            Ok((job, Ok(Outcome::Blocked(conflict)))) => State::Blocked(job, conflict),
+            Ok((_, Ok(Outcome::Cancelled))) => State::Cancelled,
+            Ok((_, Err(e))) => State::Failed(visible(&format!("{e:#}"))),
+            Err(e) => State::Failed(visible(&format!("worker stopped: {e}"))),
+        };
+        if let Some(status) = self.children.get_mut(&self.path)
+            && *status == "Working"
+        {
+            *status = match self.state {
+                State::Blocked(..) => "Conflict",
+                State::Finished => "Processed",
+                State::Failed(_) => "Failed",
+                _ => "Interrupted",
+            };
+        }
+        if !self.state.unfinished() {
+            tick.finished.push((
+                self.id,
+                matches!(self.state, State::Finished) && !self.skipped,
+            ));
+        }
+        tick.changed = true;
+    }
+
     fn cancel(&mut self, running: Option<&Running>, tick: &mut Tick) {
         if let Some(r) = running.filter(|r| r.id == self.id) {
             r.cancel.cancel();
@@ -340,34 +371,7 @@ impl Running {
             let Some(result) = tokio::task::unconstrained(&mut self.task).now_or_never() else {
                 return false;
             };
-            item.state = if matches!(item.state, State::Cancelling) {
-                State::Cancelled
-            } else {
-                match result {
-                    Ok((job, Ok(Outcome::Blocked(conflict)))) => State::Blocked(job, conflict),
-                    Ok((_, Ok(Outcome::Complete))) => State::Finished,
-                    Ok((_, Ok(Outcome::Cancelled))) => State::Cancelled,
-                    Ok((_, Err(e))) => State::Failed(visible(&format!("{e:#}"))),
-                    Err(e) => State::Failed(visible(&format!("worker stopped: {e}"))),
-                }
-            };
-            if let Some(status) = item.children.get_mut(&item.path)
-                && *status == "Working"
-            {
-                *status = match item.state {
-                    State::Blocked(..) => "Conflict",
-                    State::Finished => "Processed",
-                    State::Failed(_) => "Failed",
-                    _ => "Interrupted",
-                };
-            }
-            if !item.state.unfinished() {
-                tick.finished.push((
-                    item.id,
-                    matches!(item.state, State::Finished) && !item.skipped,
-                ));
-            }
-            tick.changed = true;
+            item.finish(result, tick);
             return true;
         }
         false
@@ -566,15 +570,17 @@ impl Queue {
     pub async fn shutdown(&mut self) {
         for item in &mut self.items {
             if item.state.unfinished() {
-                item.state = State::Cancelled;
-                self.pending.finished.push((item.id, false));
-                self.pending.changed = true;
+                item.cancel(self.running.as_ref(), &mut self.pending);
             }
         }
-        if let Some(r) = self.running.take() {
-            r.cancel.cancel();
+        if let Some(mut r) = self.running.take() {
             // The worker owns staging files; don't detach its cleanup on confirmed quit.
-            let _ = r.task.await;
+            let result = r.task.await;
+            let item = self.items.iter_mut().find(|item| item.id == r.id).unwrap();
+            while let Ok(event) = r.events.try_recv() {
+                item.event(event, &mut self.pending);
+            }
+            item.finish(result, &mut self.pending);
         }
     }
 }
@@ -630,6 +636,30 @@ mod tests {
         assert_eq!(next_ready(&mut items).unwrap().0, 3);
         items[0].state = State::Cancelled;
         assert_eq!(enqueue(&mut items, &mut next, download("one")), (4, true));
+    }
+
+    #[test]
+    fn late_cancel_preserves_a_commit_but_does_not_requeue_a_conflict() {
+        let mut tick = Tick::default();
+        let mut item = Item::new(1, download("one"));
+        item.state = State::Cancelling;
+        item.finish(
+            Ok((download("one").worker, Ok(Outcome::Complete))),
+            &mut tick,
+        );
+        assert!(matches!(item.state, State::Finished));
+        item.state = State::Cancelling;
+        let conflict = Conflict {
+            path: "/mirror/one".into(),
+            can_replace: true,
+            can_rename: false,
+        };
+        item.finish(
+            Ok((download("one").worker, Ok(Outcome::Blocked(conflict)))),
+            &mut tick,
+        );
+        assert!(matches!(item.state, State::Cancelled));
+        assert_eq!(tick.finished, [(1, true), (1, false)]);
     }
 
     #[test]
