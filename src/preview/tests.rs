@@ -110,6 +110,37 @@ fn oversized_and_special_inputs_are_rejected_before_decoding() {
 }
 
 #[test]
+fn both_actions_reject_a_substituted_symlink_or_fifo_without_waiting_for_a_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("verified.png");
+    let original = dir.path().join("moved.png");
+    fs::write(&path, b"fixture").unwrap();
+    fs::rename(&path, &original).unwrap();
+    std::os::unix::fs::symlink(&original, &path).unwrap();
+    assert_eq!(
+        open_local(&path).unwrap_err().raw_os_error(),
+        Some(libc::ELOOP)
+    );
+    assert!(render(&path, 1, || false).is_err());
+    assert!(open_external(&path).is_err());
+
+    fs::remove_file(&path).unwrap();
+    use rustix::fs::{CWD, Mode, mkfifoat};
+    mkfifoat(CWD, &path, Mode::RUSR | Mode::WUSR).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let rejected = open_local(&path).is_err()
+            && render(&path, 1, || false).is_err()
+            && open_external(&path).is_err();
+        let _ = tx.send(rejected);
+    });
+    assert!(
+        rx.recv_timeout(Duration::from_secs(2))
+            .expect("blocked on a FIFO")
+    );
+}
+
+#[test]
 fn raster_pipeline_resizes_synthetic_bmp_if_magick_is_available() {
     if !have("magick", "-version") {
         return;

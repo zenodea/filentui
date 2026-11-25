@@ -44,7 +44,7 @@ fn open_local(path: &Path) -> io::Result<File> {
     let file: File = openat2(
         CWD,
         path,
-        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK,
+        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
         Mode::empty(),
         ResolveFlags::NO_SYMLINKS,
     )?
