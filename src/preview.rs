@@ -294,7 +294,7 @@ pub fn kitty_supported() -> bool {
 }
 
 fn known_terminal(tty: bool, term: &str, multiplexed: bool) -> bool {
-    tty && !multiplexed && matches!(term, "xterm-kitty" | "xterm-ghostty")
+    tty && !multiplexed && matches!(term, "xterm-kitty" | "xterm-ghostty" | "xterm-rex")
 }
 
 /// Fit in cells (not pixels). On a terminal without pixel metrics use 1:2 cells.

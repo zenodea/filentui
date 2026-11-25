@@ -21,13 +21,14 @@ fn image() -> PreviewImage {
 
 #[test]
 fn known_direct_terminals_only() {
-    assert!(known_terminal(true, "xterm-kitty", false));
-    assert!(known_terminal(true, "xterm-ghostty", false));
+    for term in ["xterm-kitty", "xterm-ghostty", "xterm-rex"] {
+        assert!(known_terminal(true, term, false));
+        assert!(!known_terminal(false, term, false));
+        assert!(!known_terminal(true, term, true));
+    }
     for term in ["", "tmux-256color", "screen", "dumb", "xterm-256color"] {
         assert!(!known_terminal(true, term, false));
     }
-    assert!(!known_terminal(false, "xterm-kitty", false));
-    assert!(!known_terminal(true, "xterm-kitty", true));
 }
 
 #[test]
