@@ -119,6 +119,12 @@ async fn vim_navigation_and_view_do_not_change_raw_cloud_body() {
     press(&mut app, K::Char('e'));
     finish(&mut app).await;
     assert!(screen(&mut app, 90).contains("NORMAL"));
+    for c in ['/', '\u{202e}', '\x1b'] {
+        press(&mut app, K::Char(c));
+    }
+    let search = screen(&mut app, 90);
+    assert!(search.contains("SEARCH /�") && !search.contains(['\x1b', '\u{202e}']));
+    press(&mut app, K::Esc);
     press(&mut app, K::Char('v'));
     press(&mut app, K::Char('j'));
     let shown = screen(&mut app, 90);
