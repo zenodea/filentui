@@ -70,10 +70,12 @@ The Notes tab lists your active Filen notes, most recently edited first. It does
 | --- | --- |
 | `n` | Enter a title, then press `Enter` to create an empty note on Filen and start writing. `Esc` cancels before creation. |
 | `Enter` / `e` | Read / edit the selected note. In the reader, `Esc` returns to the list. |
-| `Ctrl+S` | Save the body to Filen. `Esc` leaves the editor and asks before discarding changes. |
+| `Ctrl+S` | Save the draft to Filen and return to the reader. From Normal mode, `Esc` leaves the editor and asks before discarding changes. |
 | `c` / `D` | Copy the full text to your clipboard / create an independent copy on Filen with the same title and a new ID. `Ctrl+Y` copies an unsaved draft in the editor. |
 | `d` / `O` | Add a local plaintext copy / reveal that copy in your file manager. |
 | `r` | Refresh the list and recheck local copies, or reload the open note. |
+
+The note editor uses [EdTUI](https://github.com/preiter93/edtui) in memory. Existing notes open in **Normal** mode: `hjkl` moves, `w` advances a word, `i` inserts, and `v` starts a selection. New notes start in **Insert** mode so you can type immediately. `Esc` returns to Normal; `Ctrl+S` saves. Vim-style `yy` / `p` copy and paste inside the editor, not to the desktop clipboard. No external Vim installation is needed.
 
 **A note earns `✓ Matches` only when its local bytes match the Filen body at the last check.** Local copies live at `~/Filen Notes/<note-id>.txt`, outside the drive mirror. The ID keeps notes with identical titles separate. `Different` means the bytes differ; `d` keeps the existing file. To get a fresh copy, move the existing file aside, then press `d`. Cloud edits never silently update the local file, and local edits are never automatically uploaded. Listing notes checks only those with a local copy; highlighting a remote-only note does not fetch its body.
 

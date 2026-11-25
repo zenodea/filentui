@@ -6,7 +6,7 @@ Browse Filen from the terminal, see what you already have under `~/Filen/`, and 
 
 - `v` enters select mode; `v` or Space marks rows, and `d` queues the marked files and folders. `V` verifies the highlighted entry. `s` switches to most recent, `f` toggles a Filen favourite, and `F` filters this folder to favourites.
 - The right sidebar shows real account storage below Selected; it collapses to a summary on smaller screens. The `3` and `4` tabs browse incoming and outgoing direct shares without changing permissions.
-- Use the terminal’s full height for the folder list. On wide terminals, show the selected entry’s details and transfer status alongside it. On narrow terminals, details get their own view; returning restores the selected row and scroll position.
+- Give Files the upper-left pane and Downloads the pane directly below it, the same height as Storage on the right. `Tab` changes which pane receives keys without changing the folder or marks. On narrow terminals, Downloads stays beneath the full-width list; More details temporarily replaces the list.
 - `i` or the **More details** button opens details. For a verified local image, show a preview; for a PDF, render page one. Use Kitty graphics when supported and text details otherwise. For remote-only content, show its size and offer **Download & preview**. Highlighting a file never starts a content download.
 - `o` opens a verified local copy in the usual app, or offers **Download & open**. Neither action silently replaces a local edit.
 - RustNet is the interaction reference: keystrokes change selection immediately. Remote listings, folder scans, file checks, preview rendering, and transfers must not block navigation.
