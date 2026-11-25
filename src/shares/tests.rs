@@ -103,7 +103,7 @@ async fn both_share_tabs_are_discoverable_at_minimum_width() {
         press(&mut app, KeyCode::Char(key));
         let view = screen(&mut app, 25);
         let header = view.lines().next().unwrap();
-        for label in ["1 Files", "2 ↓", "3 In", "4 Out"] {
+        for label in ["1 F", "2 ↓", "3 In", "4 Out", "5 N"] {
             assert!(header.contains(label), "{header}");
         }
         assert!(view.contains(title), "{view}");
@@ -113,15 +113,15 @@ async fn both_share_tabs_are_discoverable_at_minimum_width() {
 #[tokio::test]
 async fn rendered_tab_labels_are_mouse_targets_after_resize() {
     let (_home, mut app) = app();
-    for width in [25, 34, 35, 40, 44, 45, 52, 71, 72, 76, 120] {
+    for width in [25, 29, 30, 35, 40, 43, 44, 45, 53, 54, 72, 80, 81, 120] {
         let frame = screen(&mut app, width);
         let header = frame.lines().next().unwrap();
         assert!(
-            header.contains(if width < 35 { "2 ↓" } else { "2 Downloads" }),
+            header.contains(if width < 44 { "2 ↓" } else { "2 Downloads" }),
             "{header}"
         );
         assert!(
-            header.contains(if width < 72 {
+            header.contains(if width < 81 {
                 "4 Out"
             } else {
                 "4 Shared with others"
@@ -133,6 +133,7 @@ async fn rendered_tab_labels_are_mouse_targets_after_resize() {
             ('2', Tab::Queue),
             ('3', Tab::Shares(Direction::Incoming)),
             ('4', Tab::Shares(Direction::Outgoing)),
+            ('5', Tab::Notes),
         ] {
             let x = header.chars().position(|c| c == digit).unwrap() as u16;
             assert!(app.hit.tab_at(x, 0) == Some(tab));

@@ -1,4 +1,6 @@
 //! Recording replacement for the binary's SDK boundary. Never opens a socket.
+#[path = "notes.rs"]
+pub mod notes;
 #[path = "shares.rs"]
 pub mod shares;
 use anyhow::{Result, bail};
@@ -26,6 +28,7 @@ pub type FavouriteCall = (
 pub struct Remote(
     pub Arc<Mutex<Vec<&'static str>>>,
     pub Arc<Mutex<Option<FavouriteCall>>>,
+    Arc<Mutex<notes::Store>>,
 );
 
 pub async fn login() -> Result<Remote> {

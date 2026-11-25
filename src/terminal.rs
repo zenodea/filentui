@@ -1,6 +1,6 @@
 use crossterm::{
     cursor::Show,
-    event::{DisableMouseCapture, EnableMouseCapture},
+    event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture},
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
@@ -17,7 +17,12 @@ impl Session {
         enable_raw_mode()?;
         let build = || -> io::Result<Self> {
             let mut out = io::stdout();
-            execute!(out, EnterAlternateScreen, EnableMouseCapture)?;
+            execute!(
+                out,
+                EnterAlternateScreen,
+                EnableMouseCapture,
+                EnableBracketedPaste
+            )?;
             let mut screen = Terminal::new(CrosstermBackend::new(out))?;
             screen.clear()?;
             Ok(Self { screen })
@@ -29,6 +34,7 @@ fn restore() {
     let _ = execute!(
         io::stdout(),
         DisableMouseCapture,
+        DisableBracketedPaste,
         LeaveAlternateScreen,
         Show
     );

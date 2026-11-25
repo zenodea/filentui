@@ -109,17 +109,29 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Constraint::Length(1),
     ])
     .areas(area);
-    let short = area.width < 72;
-    let compact = area.width < 35;
-    let brand = caption(if area.width < 45 { "" } else { " ◆ FILEN  " });
+    let short = area.width < 81;
+    let compact = area.width < 44;
+    let tiny = area.width < 30;
+    let brand = caption(if area.width < 54 { "" } else { " ◆ FILEN  " });
     let mut x = top.x + brand.width() as u16;
     let mut tabs = vec![brand];
     for (tab, label) in [
-        (Tab::Files, if compact { "1 Files" } else { " 1 Files " }),
+        (
+            Tab::Files,
+            if tiny {
+                "1 F"
+            } else if compact {
+                "1 Files"
+            } else {
+                " 1 Files "
+            },
+        ),
         (Tab::Queue, if compact { " 2 ↓" } else { " 2 Downloads " }),
         (
             Tab::Shares(Direction::Incoming),
-            if short {
+            if compact {
+                " 3 In"
+            } else if short {
                 " 3 In "
             } else {
                 " 3 Shared with me "
@@ -127,10 +139,22 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         ),
         (
             Tab::Shares(Direction::Outgoing),
-            if short {
+            if compact {
+                " 4 Out"
+            } else if short {
                 " 4 Out "
             } else {
                 " 4 Shared with others "
+            },
+        ),
+        (
+            Tab::Notes,
+            if tiny {
+                " 5 N"
+            } else if compact {
+                " 5 Notes"
+            } else {
+                " 5 Notes "
             },
         ),
     ] {
@@ -162,12 +186,18 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         ]);
     }
     f.render_widget(Line::from(tabs), top);
-    if let Tab::Shares(direction) = app.tab {
-        crate::shares::draw(f, app, direction, body, status, foot);
+    if matches!(app.tab, Tab::Notes | Tab::Shares(_)) {
+        let (title, help) = if let Tab::Shares(direction) = app.tab {
+            crate::shares::draw(f, app, direction, body, status, foot);
+            (" Shares help ", crate::shares::HELP)
+        } else {
+            crate::notes::draw(f, app, body, status, foot);
+            (" Notes help ", crate::notes::HELP)
+        };
         if let Some((title, text)) = app.dialog_text() {
             popup(f, title, &text);
         } else if app.help {
-            popup(f, " Shares help ", crate::shares::HELP);
+            popup(f, title, help);
         }
         return;
     }
@@ -279,6 +309,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 "f / F         Toggle favourite / filter this folder’s favourites\n",
                 "1/2 · Tab     Files / Downloads\n",
                 "3/4           Shared with me / Shared with others (browse only)\n",
+                "5             Filen Notes\n",
                 "Downloads     Enter resolves conflicts or expands a job\n",
                 "              Space expands a job; x cancels/removes\n",
                 "q             Quit\n\nPress any key to return.",

@@ -188,12 +188,21 @@ impl App {
         if tab == self.tab {
             return;
         }
+        if self.tab == Tab::Notes {
+            if !self.notes.can_leave() {
+                return;
+            }
+            self.notes.leave();
+        }
         if let Tab::Shares(d) = self.tab {
             self.shares.get(d).stop();
         }
         self.browser.selection = None;
         self.tab = tab;
         self.hit = Default::default();
+        if tab == Tab::Notes {
+            self.list_notes();
+        }
         if let Tab::Shares(d) = tab {
             self.shares.get(d).list(&self.remote, d, &self.tx);
         }

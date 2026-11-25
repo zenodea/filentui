@@ -272,6 +272,9 @@ impl App {
         }
     }
     pub fn ask_quit(&mut self) -> bool {
+        if self.tab == Tab::Notes && !self.notes.can_leave() {
+            return true;
+        }
         if self.work.queue.busy() {
             self.work.dialog = Some(Dialog::Quit);
             true
@@ -292,7 +295,7 @@ impl App {
                 }
                 row => row.and_then(|r| r.download_path).map(Path::to_owned),
             },
-            Tab::Shares(_) => return,
+            Tab::Shares(_) | Tab::Notes => return,
         };
         if let Some(path) = path {
             self.work.file_manager = Some(FileManager::Reveal(path));
@@ -301,6 +304,13 @@ impl App {
         }
     }
     pub fn file_manager_done(&mut self, result: io::Result<Option<Vec<PathBuf>>>) {
+        if self.tab == Tab::Notes {
+            self.notes.status = match result {
+                Ok(_) => "Opened local note in file manager".into(),
+                Err(e) => format!("File manager: {}", visible(&e.to_string())),
+            };
+            return;
+        }
         match result {
             Ok(Some(v)) if !v.is_empty() => self.work.dialog = Some(Dialog::Upload(v)),
             Ok(Some(_)) => self.status = "Upload cancelled".into(),
@@ -423,7 +433,7 @@ impl App {
         result: Result<Status>,
         may_download: bool,
     ) {
-        if matches!(self.tab, Tab::Shares(_)) {
+        if matches!(self.tab, Tab::Shares(_) | Tab::Notes) {
             return;
         }
         let current =

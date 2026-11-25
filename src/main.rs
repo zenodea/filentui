@@ -1,6 +1,7 @@
 mod browser;
 #[cfg(test)]
 mod browser_tests;
+mod notes;
 mod preview;
 mod queue;
 mod shares;
@@ -43,6 +44,7 @@ enum Tab {
     Files,
     Queue,
     Shares(Direction),
+    Notes,
 }
 
 enum Message {
@@ -50,6 +52,8 @@ enum Message {
     Listing(u64, Result<browser::Listing>),
     Favourite(u64, String, Entry, Result<bool>),
     Shares(Direction, u64, Result<Vec<ShareRow>>),
+    Notes(u64, Result<notes::Reply>),
+    NoteCheck(u64, String, &'static str),
     Checked(u64, String, Result<transfer::Status>, bool),
     Inspected(u64, Entry, Result<transfer::Status>),
     Use(
@@ -64,6 +68,7 @@ struct App {
     remote: Remote,
     tab: Tab,
     shares: shares::Views,
+    notes: notes::Notes,
     browser: Browser,
     tx: UnboundedSender<Message>,
     rx: UnboundedReceiver<Message>,
@@ -83,6 +88,7 @@ impl App {
             work: work::Work::new(remote.clone(), home),
             tab: Tab::Files,
             shares: Default::default(),
+            notes: Default::default(),
             browser: Browser::new(remote.root()),
             remote,
             tx,
@@ -154,6 +160,8 @@ impl App {
                         Err(_) => StorageState::Unavailable,
                     };
                 }
+                Message::Notes(g, reply) => self.note_reply(g, reply),
+                Message::NoteCheck(g, id, label) => self.notes.checked(g, id, label),
                 Message::Shares(direction, generation, result) => {
                     self.shares.get(direction).install(generation, result);
                 }
@@ -224,6 +232,11 @@ impl App {
         if key.kind == KeyEventKind::Release {
             return true;
         }
+        if self.tab == Tab::Notes && self.notes.typing() && !self.help && self.work.dialog.is_none()
+        {
+            self.note_key(key);
+            return true;
+        }
         if key.modifiers.contains(KeyModifiers::CONTROL)
             && let KeyCode::Char(c @ ('u' | 'd' | 'U' | 'D')) = key.code
         {
@@ -241,6 +254,7 @@ impl App {
                     Tab::Files => self.browser.step(delta),
                     Tab::Queue => self.qstep(delta),
                     Tab::Shares(d) => self.shares.get(d).step(delta),
+                    Tab::Notes => self.notes.step(delta),
                 }
             }
             return true;
@@ -266,7 +280,9 @@ impl App {
             KeyCode::Char('2') => self.switch_tab(Tab::Queue),
             KeyCode::Char('3') => self.switch_tab(Tab::Shares(Direction::Incoming)),
             KeyCode::Char('4') => self.switch_tab(Tab::Shares(Direction::Outgoing)),
+            KeyCode::Char('5') => self.switch_tab(Tab::Notes),
             KeyCode::Char('h' | '?') => self.help = true,
+            _ if self.tab == Tab::Notes => self.note_key(key),
             KeyCode::Char('O') => self.reveal_selected(),
             code if self.tab == Tab::Queue => self.queue_key(code),
             code if let Tab::Shares(direction) = self.tab => self.share_key(direction, code),
@@ -366,6 +382,12 @@ impl App {
                         dirty = true;
                     }
                     Event::Resize(_, _) => dirty = true,
+                    Event::Paste(s)
+                        if self.tab == Tab::Notes && !self.help && self.work.dialog.is_none() =>
+                    {
+                        self.notes.paste(&s);
+                        dirty = true;
+                    }
                     Event::Mouse(m) if !self.help && self.work.dialog.is_none() => {
                         match m.kind {
                             MouseEventKind::Down(MouseButton::Left)
@@ -373,6 +395,16 @@ impl App {
                             {
                                 self.switch_tab(tab)
                             }
+                            kind if self.tab == Tab::Notes => match kind {
+                                MouseEventKind::ScrollUp => self.notes.step(-3),
+                                MouseEventKind::ScrollDown => self.notes.step(3),
+                                MouseEventKind::Down(MouseButton::Left)
+                                    if contains(self.hit.rows, m.column, m.row) =>
+                                {
+                                    self.notes.click((m.row - self.hit.rows.y) as usize)
+                                }
+                                _ => {}
+                            },
                             kind if let Tab::Shares(d) = self.tab => {
                                 self.share_mouse(d, kind, m.column, m.row)
                             }
