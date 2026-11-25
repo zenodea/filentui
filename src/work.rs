@@ -468,6 +468,7 @@ impl App {
     pub fn update_preview(&mut self) -> bool {
         let entry = self.browser.selected().filter(|e| {
             self.details
+                && self.filter.is_none()
                 && !self.help
                 && self.tab == Tab::Files
                 && self.work.dialog.is_none()

@@ -29,9 +29,9 @@ pub struct Browser {
     parents: Vec<Place>,
     place: Place,
     rows: Vec<Row>,
-    cursor: usize,
+    pub(super) cursor: usize,
     offset: usize,
-    details: bool,
+    pub(super) details: bool,
     generation: u64,
     request: Option<JoinHandle<()>>,
     error: Option<String>,
@@ -43,6 +43,12 @@ pub struct Views {
     outgoing: Browser,
 }
 impl Views {
+    pub(super) fn rows(&self, direction: Direction) -> &[Row] {
+        match direction {
+            Direction::Incoming => &self.incoming.rows,
+            Direction::Outgoing => &self.outgoing.rows,
+        }
+    }
     pub fn get(&mut self, direction: Direction) -> &mut Browser {
         match direction {
             Direction::Incoming => &mut self.incoming,
@@ -187,6 +193,7 @@ impl App {
     pub fn switch_tab(&mut self, tab: Tab) {
         // Selecting the Files tab always returns keyboard focus to its file list.
         self.downloads_focus = false;
+        self.filter = None;
         if tab == self.tab {
             return;
         }

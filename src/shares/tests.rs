@@ -79,6 +79,44 @@ async fn browsing_uses_the_share_handle_and_preserves_each_tab() {
 }
 
 #[tokio::test]
+async fn slash_preserves_duplicate_shares_and_uses_the_chosen_peer() {
+    let (_home, mut app) = app();
+    for (key, d, peer) in [
+        ('3', Direction::Incoming, "owner2@example.test"),
+        ('4', Direction::Outgoing, "recipient2@example.test"),
+    ] {
+        press(&mut app, KeyCode::Char(key));
+        listed(&mut app, d).await;
+        app.remote.0.lock().unwrap().clear();
+        press(&mut app, KeyCode::Char('/'));
+        app.filter_paste("ALB");
+        let frame = screen(&mut app, 90);
+        assert!(frame.contains("2 matches") && frame.contains(peer));
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.shares.get(d).cursor, 0);
+        press(&mut app, KeyCode::Char('/'));
+        app.filter_paste("alb");
+        press(&mut app, KeyCode::Down);
+        let browser = app.shares.get(d);
+        let mut refreshed = browser.rows.clone();
+        let mut new_peer = refreshed[0].clone();
+        new_peer.peer_id = 99;
+        new_peer.email = "another@example.test".into();
+        refreshed.insert(0, new_peer);
+        app.tx
+            .send(Message::Shares(d, browser.generation, Ok(refreshed)))
+            .unwrap();
+        app.messages();
+        assert!(app.remote.0.lock().unwrap().is_empty());
+        press(&mut app, KeyCode::Enter);
+        listed(&mut app, d).await;
+        assert_eq!(app.shares.get(d).place.folder.as_ref().unwrap().email, peer);
+        assert!(app.work.queue.rows().is_empty());
+    }
+}
+
+#[tokio::test]
 async fn half_page_moves_only_the_active_share_cursor() {
     use crate::browser_tests::ctrl;
     let (_home, mut app) = app();

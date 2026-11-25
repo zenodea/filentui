@@ -40,6 +40,7 @@ Optional tools, only needed for their respective actions:
 | --- | --- |
 | `↑` / `↓` or `k` / `j` | Move; `PgUp` / `PgDn` page, `g` / `G` jump to the ends |
 | `Ctrl+U` / `Ctrl+D` | Jump half a screen up / down in any list or the note reader; keeps marked rows unchanged |
+| `/` | Filter names in the current Files or Shared folder, ignoring case. Type or paste part of a name, use `↑`/`↓` to choose, then `Enter` to browse/inspect. `Esc` cancels without moving the original cursor or clearing marks. Filtering is local; it doesn’t fetch or download anything. |
 | `Enter` / `→` | Enter a folder or inspect a file |
 | `←` / `Backspace` | Return to the parent, restoring the selected row |
 | `v`, then `v` / `Space` | Enter select mode, then mark or unmark rows. Move with the normal navigation keys; `Esc` clears all marks. |

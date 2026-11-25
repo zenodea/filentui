@@ -1,6 +1,7 @@
 mod browser;
 #[cfg(test)]
 mod browser_tests;
+mod filter;
 mod notes;
 mod preview;
 mod queue;
@@ -69,6 +70,7 @@ struct App {
     tab: Tab,
     downloads_focus: bool,
     shares: shares::Views,
+    filter: Option<filter::Filter>,
     notes: notes::Notes,
     browser: Browser,
     tx: UnboundedSender<Message>,
@@ -90,6 +92,7 @@ impl App {
             tab: Tab::Files,
             downloads_focus: false,
             shares: Default::default(),
+            filter: None,
             notes: Default::default(),
             browser: Browser::new(remote.root()),
             remote,
@@ -165,13 +168,15 @@ impl App {
                 Message::Notes(g, reply) => self.note_reply(g, reply),
                 Message::NoteCheck(g, id, label) => self.notes.checked(g, id, label),
                 Message::Shares(direction, generation, result) => {
-                    self.shares.get(direction).install(generation, result);
+                    self.update_filter_source(Tab::Shares(direction), |app| {
+                        app.shares.get(direction).install(generation, result)
+                    });
                 }
                 Message::Listing(g, result) if g == self.browser.generation => {
                     self.browser.loading = false;
                     match result {
                         Ok(files) => {
-                            self.browser.install(files);
+                            self.update_filter_source(Tab::Files, |app| app.browser.install(files));
                             if self.status.starts_with("List failed:") {
                                 self.status.clear();
                             }
@@ -192,7 +197,9 @@ impl App {
                         } else {
                             self.status = match result {
                                 Ok(value) => {
-                                    self.browser.set_favourite(&entry.id, value);
+                                    self.update_filter_source(Tab::Files, |app| {
+                                        app.browser.set_favourite(&entry.id, value)
+                                    });
                                     format!(
                                         "{} · Filen favourite: {}",
                                         visible(&entry.name),
@@ -232,6 +239,10 @@ impl App {
     }
     fn key(&mut self, key: KeyEvent) -> bool {
         if key.kind == KeyEventKind::Release {
+            return true;
+        }
+        if self.filter.is_some() && !self.help && self.work.dialog.is_none() && self.filter_key(key)
+        {
             return true;
         }
         if self.tab == Tab::Notes && self.notes.typing() && !self.help && self.work.dialog.is_none()
@@ -288,6 +299,17 @@ impl App {
             KeyCode::Char('4') => self.switch_tab(Tab::Shares(Direction::Outgoing)),
             KeyCode::Char('h' | '?') => self.help = true,
             _ if self.tab == Tab::Notes => self.note_key(key),
+            KeyCode::Char('/')
+                if !self.downloads_focus
+                    && key.modifiers.difference(KeyModifiers::SHIFT).is_empty()
+                    && match self.tab {
+                        Tab::Files => true,
+                        Tab::Shares(d) => !self.shares.get(d).details,
+                        Tab::Notes => false,
+                    } =>
+            {
+                self.start_filter()
+            }
             KeyCode::Char('O') => self.reveal_selected(),
             code if self.downloads_focus => self.queue_key(code),
             code if let Tab::Shares(direction) = self.tab => self.share_key(direction, code),
@@ -433,6 +455,12 @@ impl App {
                     }
                     Event::Resize(_, _) => dirty = true,
                     Event::Paste(s)
+                        if self.filter.is_some() && !self.help && self.work.dialog.is_none() =>
+                    {
+                        self.filter_paste(&s);
+                        dirty = true;
+                    }
+                    Event::Paste(s)
                         if self.tab == Tab::Notes && !self.help && self.work.dialog.is_none() =>
                     {
                         self.notes.paste(&s);
@@ -445,6 +473,7 @@ impl App {
                             {
                                 self.switch_tab(tab)
                             }
+                            _ if self.filter.is_some() => self.filter_mouse(m),
                             kind if self.tab == Tab::Notes => match kind {
                                 MouseEventKind::ScrollUp => self.notes.step(-3),
                                 MouseEventKind::ScrollDown => self.notes.step(3),

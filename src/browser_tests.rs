@@ -54,6 +54,67 @@ pub(super) fn ctrl(app: &mut App, c: char) {
 }
 
 #[tokio::test]
+async fn slash_filters_locally_and_cancel_restores_the_list() {
+    let (_home, mut app) = app();
+    let entries = (0..50)
+        .map(|i| entry(&format!("{i:02}-Étude.txt"), false))
+        .collect();
+    app.browser.install(prepare(entries).unwrap());
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Char(' '));
+    screen(&mut app, 25);
+    let offset = app.browser.table.offset();
+    press(&mut app, KeyCode::Char('/'));
+    for c in "q2du?".chars() {
+        press(&mut app, KeyCode::Char(c));
+    }
+    press(&mut app, KeyCode::Enter);
+    let frame = screen(&mut app, 25);
+    assert!(frame.contains("No matches") && frame.contains("/q2du?") && !app.details);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.browser.table.offset(), offset);
+    assert_eq!(app.browser.table.selected(), Some(49));
+    assert_eq!(app.browser.selection.as_ref().unwrap().len(), 1);
+    assert!(app.work.file_manager.is_none() && app.work.queue.rows().is_empty() && !app.help);
+    press(&mut app, KeyCode::Char('/'));
+    app.filter_paste("03-étUDX\nignored");
+    press(&mut app, KeyCode::Backspace);
+    let frame = screen(&mut app, 25);
+    assert!(frame.contains("03-Étude.txt") && !frame.contains("04-Étude.txt"));
+    press(&mut app, KeyCode::Enter);
+    assert!(app.details && app.filter.is_none());
+    assert_eq!(app.browser.selected().unwrap().name, "03-Étude.txt");
+    assert!(app.remote.0.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn slash_only_searches_visible_favourites_and_uses_the_latest_listing() {
+    let (_home, mut app) = app();
+    let fav = |name| Entry {
+        favourite: true,
+        ..entry(name, true)
+    };
+    app.browser
+        .install(prepare(vec![fav("older"), entry("hidden", false)]).unwrap());
+    press(&mut app, KeyCode::Char('F'));
+    press(&mut app, KeyCode::Char('/'));
+    assert!(!screen(&mut app, 90).contains("hidden"));
+    app.filter_paste("folder");
+    app.tx
+        .send(Message::Listing(
+            app.browser.generation,
+            prepare(vec![fav("new folder"), entry("hidden folder", false)]),
+        ))
+        .unwrap();
+    app.messages();
+    let frame = screen(&mut app, 90);
+    assert!(frame.contains("new folder/") && !frame.contains("hidden folder"));
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.browser.folder().name, "new folder");
+}
+
+#[tokio::test]
 async fn half_page_uses_visible_height_and_never_picks_or_queues() {
     let (home, mut app) = app();
     let entries: Vec<_> = (0..80).map(|n| entry(&format!("{n:02}"), false)).collect();

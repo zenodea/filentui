@@ -162,6 +162,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         ]);
     }
     f.render_widget(Line::from(tabs), top);
+    if app.filter.is_some() && app.work.dialog.is_none() {
+        app.draw_filter(f, body, status, foot);
+        return;
+    }
     if matches!(app.tab, Tab::Notes | Tab::Shares(_)) {
         let (title, help) = if let Tab::Shares(direction) = app.tab {
             crate::shares::draw(f, app, direction, body, status, foot);
@@ -257,6 +261,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     } else {
         &[
             ("Tab", "downloads"),
+            ("/", "filter"),
             ("v", "select"),
             ("d", "download"),
             ("u", "upload"),
@@ -282,6 +287,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 "↑↓ or j/k     Move cursor · PgUp/PgDn page\n",
                 "Ctrl+U/D      Half a screen up/down in any list\n",
                 "Enter / ←     Inspect or enter / parent folder\n",
+                "/             Filter names here; Enter opens, Esc cancels\n",
                 "v             Enter select mode; v/Space mark, Esc clears\n",
                 "d / u         Download cursor or marked set / upload with Yazi\n",
                 "i / p / o     More details / preview / open externally\n",
