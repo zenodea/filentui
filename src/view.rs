@@ -19,6 +19,15 @@ pub struct Hit {
     pub rows: Rect,
     pub details: Rect,
     pub image: Rect,
+    tabs: Vec<(Tab, Rect)>,
+}
+impl Hit {
+    pub fn tab_at(&self, x: u16, y: u16) -> Option<Tab> {
+        self.tabs
+            .iter()
+            .find(|(_, r)| crate::contains(*r, x, y))
+            .map(|(tab, _)| *tab)
+    }
 }
 fn caption(s: &str) -> Span<'_> {
     Span::styled(s, Style::default().fg(ACCENT).add_modifier(Modifier::BOLD))
@@ -44,14 +53,15 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Constraint::Length(1),
     ])
     .areas(area);
-    let tab = |id, label| Span::styled(label, if app.tab == id { focused() } else { dim() });
     let short = area.width < 76;
     let compact = area.width < 40;
-    let mut tabs = vec![
-        caption(if compact { "" } else { " FILEN " }),
-        tab(Tab::Files, if compact { "1 Files" } else { " 1 Files " }),
-        tab(Tab::Queue, if compact { " 2 Q" } else { " 2 Queue " }),
-        tab(
+    let brand = caption(if compact { "" } else { " FILEN " });
+    let mut x = top.x + brand.width() as u16;
+    let mut tabs = vec![brand];
+    for (tab, label) in [
+        (Tab::Files, if compact { "1 Files" } else { " 1 Files " }),
+        (Tab::Queue, if compact { " 2 Q" } else { " 2 Queue " }),
+        (
             Tab::Shares(Direction::Incoming),
             if short {
                 " 3 In "
@@ -59,7 +69,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 " 3 Shared with me "
             },
         ),
-        tab(
+        (
             Tab::Shares(Direction::Outgoing),
             if short {
                 " 4 Out "
@@ -67,7 +77,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 " 4 Shared with others "
             },
         ),
-    ];
+    ] {
+        let span = Span::styled(label, if app.tab == tab { focused() } else { dim() });
+        let width = span.width() as u16;
+        app.hit.tabs.push((tab, Rect::new(x, top.y, width, 1)));
+        x += width;
+        tabs.push(span);
+    }
     if !matches!(app.tab, Tab::Shares(_)) {
         tabs.extend([
             Span::raw("  "),

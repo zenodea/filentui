@@ -340,6 +340,11 @@ impl App {
                     Event::Resize(_, _) => dirty = true,
                     Event::Mouse(m) if !self.help && self.work.dialog.is_none() => {
                         match m.kind {
+                            MouseEventKind::Down(MouseButton::Left)
+                                if let Some(tab) = self.hit.tab_at(m.column, m.row) =>
+                            {
+                                self.switch_tab(tab)
+                            }
                             kind if let Tab::Shares(d) = self.tab => {
                                 self.share_mouse(d, kind, m.column, m.row)
                             }

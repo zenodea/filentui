@@ -87,6 +87,25 @@ async fn both_share_tabs_are_discoverable_at_minimum_width() {
 }
 
 #[tokio::test]
+async fn rendered_tab_labels_are_mouse_targets_after_resize() {
+    let (_home, mut app) = app();
+    for width in [25, 52, 120] {
+        let frame = screen(&mut app, width);
+        let header = frame.lines().next().unwrap();
+        for (digit, tab) in [
+            ('1', Tab::Files),
+            ('2', Tab::Queue),
+            ('3', Tab::Shares(Direction::Incoming)),
+            ('4', Tab::Shares(Direction::Outgoing)),
+        ] {
+            let x = header.find(digit).unwrap() as u16;
+            assert!(app.hit.tab_at(x, 0) == Some(tab));
+            assert!(app.hit.tab_at(x, 1).is_none());
+        }
+    }
+}
+
+#[tokio::test]
 async fn late_replies_never_change_the_current_folder_or_other_tabs() {
     let (_home, mut app) = app();
     let d = Direction::Incoming;
