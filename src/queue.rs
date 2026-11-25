@@ -103,6 +103,20 @@ impl Item {
         }
     }
 
+    fn badge(&self, id: &str) -> Option<&'static str> {
+        if self.key.upload || self.key.remote != id {
+            return None;
+        }
+        match &self.state {
+            State::Ready(..) => Some("Queued"),
+            State::Running if self.scanning => Some("Scanning…"),
+            State::Running => Some("↓ Downloading"),
+            State::Blocked(..) => Some("Conflict"),
+            State::Cancelling => Some("Cancelling…"),
+            State::Finished | State::Failed(_) | State::Cancelled => None,
+        }
+    }
+
     fn title(&self) -> String {
         let name = self
             .key
@@ -463,6 +477,10 @@ impl Queue {
         Rows(&self.items)
     }
 
+    pub fn badge(&self, id: &str) -> Option<&'static str> {
+        self.items.iter().rev().find_map(|item| item.badge(id))
+    }
+
     pub fn detail(&self, remote_entry_id: &str) -> Option<String> {
         self.items
             .iter()
@@ -612,6 +630,25 @@ mod tests {
         assert_eq!(next_ready(&mut items).unwrap().0, 3);
         items[0].state = State::Cancelled;
         assert_eq!(enqueue(&mut items, &mut next, download("one")), (4, true));
+    }
+
+    #[test]
+    fn file_badge_only_reflects_unfinished_downloads_of_that_revision() {
+        let mut i = Item::new(1, download("one"));
+        assert_eq!(i.badge("two"), None);
+        assert_eq!(i.badge("one"), Some("Queued"));
+        i.key.upload = true;
+        assert_eq!(i.badge("one"), None);
+        i.key.upload = false;
+        i.state = State::Running;
+        i.scanning = true;
+        assert_eq!(i.badge("one"), Some("Scanning…"));
+        i.scanning = false;
+        assert_eq!(i.badge("one"), Some("↓ Downloading"));
+        i.state = State::Cancelling;
+        assert_eq!(i.badge("one"), Some("Cancelling…"));
+        i.state = State::Finished;
+        assert_eq!(i.badge("one"), None);
     }
 
     #[test]
