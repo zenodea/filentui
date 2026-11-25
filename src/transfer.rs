@@ -1,8 +1,7 @@
 //! One resumable transfer, not a scheduler. A blocked job owns **no** I/O task:
 //! park it, run other jobs, and call `run` again with an explicit decision.
-use crate::remote::{Collision, Entry, Progress, Remote};
+use crate::remote::{Collision, Entry, Progress, Remote, name_key};
 use anyhow::{Context, Result, ensure};
-use filen_tui::remote::name_key;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
