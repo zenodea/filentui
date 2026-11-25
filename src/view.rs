@@ -10,7 +10,7 @@ use ratatui::{
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph, Row, Table, Wrap},
+    widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph, Row, Table, Wrap},
 };
 
 const ACCENT: Color = Color::Cyan;
@@ -36,7 +36,62 @@ pub(crate) fn dim() -> Style {
     Style::default().add_modifier(Modifier::DIM)
 }
 pub(crate) fn focused() -> Style {
-    Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+    Style::default()
+        .fg(Color::White)
+        .bg(Color::Blue)
+        .add_modifier(Modifier::BOLD)
+}
+fn tab_style() -> Style {
+    Style::default()
+        .fg(Color::Black)
+        .bg(ACCENT)
+        .add_modifier(Modifier::BOLD)
+}
+pub(crate) fn panel<'a>(title: impl Into<Line<'a>>, area: Rect) -> Block<'a> {
+    Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(dim())
+        .title_style(
+            Style::default()
+                .fg(ACCENT)
+                .add_modifier(Modifier::BOLD)
+                .remove_modifier(Modifier::DIM),
+        )
+        .title(title)
+        .padding(Padding::horizontal(u16::from(area.width >= 32)))
+}
+fn status_style(text: &str) -> Style {
+    let label = text.split(" · ").next().unwrap_or(text);
+    match label {
+        "✓ Matches" | "Verified" | "Finished" | "Processed" => Style::default().fg(Color::Green),
+        "Conflict" | "Different" | "Incomplete" | "Finished with skips" => {
+            Style::default().fg(Color::Yellow)
+        }
+        "Failed" | "Not verified" | "Interrupted" => Style::default().fg(Color::Red),
+        "Queued" | "Scanning…" | "Transferring" | "↓ Downloading" | "Working" => {
+            Style::default().fg(ACCENT)
+        }
+        _ if label.starts_with("Failed:") => Style::default().fg(Color::Red),
+        _ => dim(),
+    }
+}
+/// Keep the key and its action together when the terminal shrinks.
+pub(crate) fn shortcuts<'a>(keys: &[(&'a str, &'a str)], width: u16) -> Line<'a> {
+    let mut out = Line::default();
+    for &(key, action) in keys {
+        let gap = if out.spans.is_empty() { " " } else { "   " };
+        let label = Span::raw(action);
+        let key = caption(key);
+        if out.width() + gap.len() + key.width() + 1 + label.width() > usize::from(width) {
+            continue;
+        }
+        out.push_span(gap);
+        out.push_span(key);
+        out.push_span(" ");
+        out.push_span(label);
+    }
+    out
 }
 
 pub fn draw(f: &mut Frame, app: &mut App) {
@@ -46,16 +101,17 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         f.render_widget(Paragraph::new("Enlarge terminal · q quit"), area);
         return;
     }
-    let [top, body, status, foot] = Layout::vertical([
+    let [top, path, body, status, foot] = Layout::vertical([
         Constraint::Length(1),
+        Constraint::Length(u16::from(area.height >= 18 && app.tab == Tab::Files)),
         Constraint::Fill(1),
         Constraint::Length(1),
         Constraint::Length(1),
     ])
     .areas(area);
-    let short = area.width < 76;
-    let compact = area.width < 40;
-    let brand = caption(if compact { "" } else { " FILEN " });
+    let short = area.width < 72;
+    let compact = area.width < 35;
+    let brand = caption(if area.width < 45 { "" } else { " ◆ FILEN  " });
     let mut x = top.x + brand.width() as u16;
     let mut tabs = vec![brand];
     for (tab, label) in [
@@ -78,13 +134,28 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             },
         ),
     ] {
-        let span = Span::styled(label, if app.tab == tab { focused() } else { dim() });
+        let span = Span::styled(
+            label,
+            if app.tab == tab {
+                tab_style()
+            } else {
+                Style::default()
+            },
+        );
         let width = span.width() as u16;
         app.hit.tabs.push((tab, Rect::new(x, top.y, width, 1)));
         x += width;
         tabs.push(span);
     }
-    if !matches!(app.tab, Tab::Shares(_)) {
+    if path.height > 0 {
+        f.render_widget(
+            Line::from(vec![
+                caption("  › "),
+                Span::styled(app.browser.breadcrumb(), dim()),
+            ]),
+            path,
+        );
+    } else if app.tab == Tab::Files {
         tabs.extend([
             Span::raw("  "),
             Span::styled(app.browser.breadcrumb(), dim()),
@@ -101,8 +172,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         return;
     }
     let (files, side) = if area.width >= 88 {
-        let [left, right] =
-            Layout::horizontal([Constraint::Fill(2), Constraint::Fill(1)]).areas(body);
+        let [left, right] = Layout::horizontal([Constraint::Fill(2), Constraint::Fill(1)])
+            .spacing(1)
+            .areas(body);
         (left, right)
     } else if app.details {
         (Rect::default(), body)
@@ -122,7 +194,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 _ => 1, // compact summary; keep room for details and preview
             };
             let [selected, quota] =
-                Layout::vertical([Constraint::Fill(1), Constraint::Length(height)]).areas(side);
+                Layout::vertical([Constraint::Fill(1), Constraint::Length(height)])
+                    .spacing(u16::from(side.height >= 18))
+                    .areas(side);
             details(f, app, selected);
             storage::draw(f, &app.storage, quota);
         }
@@ -149,17 +223,31 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     );
     let [keys, details] =
         Layout::horizontal([Constraint::Fill(1), Constraint::Length(17)]).areas(foot);
-    f.render_widget(
-        Paragraph::new(if app.tab == Tab::Queue {
-            " ↑↓ move  Enter resolve/expand  x cancel  Tab files  h help"
-        } else if app.browser.selection.is_some() {
-            " v/Space toggle  d download marked  Esc clear  h help"
-        } else {
-            " ↑↓ move  v select  d download  u upload  s sort  h help"
-        })
-        .style(dim()),
-        keys,
-    );
+    let hints: &[(&str, &str)] = if app.tab == Tab::Queue {
+        &[
+            ("Enter", "resolve/expand"),
+            ("x", "cancel"),
+            ("Tab", "files"),
+            ("h", "help"),
+        ]
+    } else if app.browser.selection.is_some() {
+        &[
+            ("v/Space", "mark"),
+            ("d", "download marked"),
+            ("Esc", "clear"),
+            ("h", "help"),
+        ]
+    } else {
+        &[
+            ("v", "select"),
+            ("d", "download"),
+            ("u", "upload"),
+            ("s", "sort"),
+            ("f", "favourite"),
+            ("h", "help"),
+        ]
+    };
+    f.render_widget(shortcuts(hints, keys.width), keys);
     f.render_widget(
         Paragraph::new(if app.tab == Tab::Queue {
             "[Tab Files]"
@@ -196,21 +284,22 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 }
 
 fn queue_view(f: &mut Frame, app: &mut App, area: Rect) {
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(" Downloads ");
+    let block = panel(" Downloads ", area);
     let inner = block.inner(area);
     f.render_widget(block, area);
-    app.hit.rows = inner;
+    let [heading, data] =
+        Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
+    app.hit.rows = data;
     let rows = app.work.queue.rows();
     app.work.qcursor = app.work.qcursor.min(rows.len().saturating_sub(1));
-    app.work.qoffset = scroll(app.work.qoffset, app.work.qcursor, inner.height as usize);
+    app.work.qoffset = scroll(app.work.qoffset, app.work.qcursor, data.height as usize);
     if rows.is_empty() {
+        f.render_widget(Line::from(caption("No transfers yet")), heading);
         f.render_widget(
-            Paragraph::new(" No transfers yet. Press Tab, then d to download or u to upload.")
+            Paragraph::new("From Files, press d to download or u to upload.")
                 .wrap(Wrap { trim: false })
                 .style(dim()),
-            inner,
+            data,
         );
         return;
     }
@@ -218,19 +307,27 @@ fn queue_view(f: &mut Frame, app: &mut App, area: Rect) {
         .into_iter()
         .enumerate()
         .skip(app.work.qoffset)
-        .take(inner.height as usize)
+        .take(data.height as usize)
         .map(|(i, r)| {
-            Line::styled(
-                r.text,
-                if i == app.work.qcursor {
-                    focused()
-                } else {
-                    Style::default()
-                },
-            )
-        })
-        .collect::<Vec<_>>();
-    f.render_widget(Paragraph::new(lines), inner);
+            let selected = i == app.work.qcursor;
+            let style = if selected {
+                Style::default()
+            } else {
+                status_style(&r.detail)
+            };
+            Row::new([Line::raw(r.text), Line::styled(r.detail, style)]).style(if selected {
+                focused()
+            } else {
+                Style::default()
+            })
+        });
+    let widths = [Constraint::Percentage(48), Constraint::Fill(1)];
+    f.render_widget(
+        Table::new(lines, widths).column_spacing(2).header(
+            Row::new(["Transfer", "Status / progress"]).style(dim().add_modifier(Modifier::BOLD)),
+        ),
+        inner,
+    );
 }
 fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
     let mut title = format!(
@@ -247,7 +344,7 @@ fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
         title.push_str(&format!(" · {} marked", ids.len()));
     }
     title.push(' ');
-    let block = Block::default().borders(Borders::ALL).title(title);
+    let block = panel(title, area);
     let inner = block.inner(area);
     f.render_widget(block, area);
     if inner.height == 0 {
@@ -272,7 +369,16 @@ fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
         .map(|(i, e)| {
             let mut name = Line::from(if selected == i { "› " } else { "  " });
             if let Some(ids) = &app.browser.selection {
-                name.push_span(if ids.contains(&e.id) { "[*] " } else { "[ ] " });
+                name.push_span(if ids.contains(&e.id) {
+                    Span::styled(
+                        "[*] ",
+                        Style::default()
+                            .fg(Color::Yellow)
+                            .add_modifier(Modifier::BOLD),
+                    )
+                } else {
+                    Span::styled("[ ] ", dim())
+                });
             }
             if e.favourite {
                 name.push_span(Span::styled(
@@ -298,8 +404,16 @@ fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
                     String::new()
                 } else {
                     size(e.size)
-                }),
-                Line::raw(status),
+                })
+                .right_aligned(),
+                Line::styled(
+                    status,
+                    if selected == i {
+                        Style::default()
+                    } else {
+                        status_style(status)
+                    },
+                ),
             ])
             .style(if i == selected {
                 focused()
@@ -323,7 +437,14 @@ fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
         ]
     };
     f.render_widget(
-        Table::new(rows, widths).header(Row::new(["  Name", "Size", "Local"]).style(dim())),
+        Table::new(rows, widths).column_spacing(2).header(
+            Row::new([
+                Line::raw("  Name"),
+                Line::raw("Size").right_aligned(),
+                Line::raw("Local"),
+            ])
+            .style(dim().add_modifier(Modifier::BOLD)),
+        ),
         inner,
     );
     if app.browser.rows().len() == 0 && !app.browser.loading {
@@ -346,13 +467,14 @@ pub(crate) fn scroll(offset: usize, selected: usize, height: usize) -> usize {
         .max(selected.saturating_sub(height.saturating_sub(1)))
 }
 fn details(f: &mut Frame, app: &mut App, area: Rect) {
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(if app.details {
+    let block = panel(
+        if app.details {
             " More details "
         } else {
             " Selected "
-        });
+        },
+        area,
+    );
     let inner = block.inner(area);
     f.render_widget(block, area);
     if let Some(e) = app.browser.selected() {
@@ -439,12 +561,13 @@ fn details(f: &mut Frame, app: &mut App, area: Rect) {
 pub fn popup(f: &mut Frame, title: &str, body: &str) {
     let area = f.area();
     let width = area.width.saturating_sub(2).min(68);
+    let padding = u16::from(width >= 32);
     let wrapped = body
         .lines()
         .map(|s| {
             Line::raw(s)
                 .width()
-                .div_ceil(usize::from(width.saturating_sub(2).max(1)))
+                .div_ceil(usize::from(width.saturating_sub(2 + 2 * padding).max(1)))
                 .max(1)
         })
         .sum::<usize>();
@@ -458,12 +581,7 @@ pub fn popup(f: &mut Frame, title: &str, body: &str) {
     f.render_widget(Clear, r);
     f.render_widget(
         Paragraph::new(visible_text(body))
-            .block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .border_style(Style::default().fg(ACCENT))
-                    .title(title),
-            )
+            .block(panel(title, r).border_style(Style::default().fg(ACCENT)))
             .wrap(Wrap { trim: false }),
         r,
     );

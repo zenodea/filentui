@@ -2,6 +2,8 @@
 
 A keyboard-driven Filen Drive browser for Linux. Browse your account, see which local files match, and queue uploads and downloads without syncing or deleting unrelated files. Downloads mirror the selected **path** under `~/Filen/`, not the contents of the whole drive.
 
+![Files view with a selected PDF, local match indicators, and storage usage (example data)](docs/files-view.svg)
+
 ## Run
 
 Install Rust with rustup and a C compiler/linker, then run from this checkout:

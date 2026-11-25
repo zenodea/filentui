@@ -283,6 +283,7 @@ impl Item {
 pub struct Row {
     pub id: Id,
     pub text: String,
+    pub detail: String,
 }
 
 /// Lightweight view: navigation and viewport clipping don't format hidden rows.
@@ -320,21 +321,29 @@ impl<'a> IntoIterator for Rows<'a> {
                 .chain(children.map(|(p, status)| Line::Child(p, status)))
                 .map(move |line| (i, line))
         });
-        Box::new(lines.map(|(i, line)| Row {
-            id: i.id,
-            text: match line {
-                Line::Title => format!(
-                    "{} {} · {}",
-                    if i.expanded { "▾" } else { "▸" },
-                    i.title(),
-                    i.detail()
+        Box::new(lines.map(|(i, line)| {
+            let (text, detail) = match line {
+                Line::Title => (
+                    format!("{} {}", if i.expanded { "▾" } else { "▸" }, i.title()),
+                    i.detail(),
                 ),
-                Line::Local => format!("    {}", visible(&i.key.local.to_string_lossy())),
+                Line::Local => (
+                    format!("    {}", visible(&i.key.local.to_string_lossy())),
+                    String::new(),
+                ),
                 Line::Child(path, status) => {
                     let relative = path.strip_prefix(&i.key.local).unwrap_or(path);
-                    format!("    {} · {status}", visible(&relative.to_string_lossy()))
+                    (
+                        format!("    {}", visible(&relative.to_string_lossy())),
+                        status.to_owned(),
+                    )
                 }
-            },
+            };
+            Row {
+                id: i.id,
+                text,
+                detail,
+            }
         }))
     }
 }
@@ -696,7 +705,9 @@ mod tests {
         items[0].expanded = true;
         let rows = Rows(&items);
         assert_eq!(rows.len(), 4);
-        assert_eq!(rows.get(2).unwrap().text, "    child · Verified");
+        let child = rows.get(2).unwrap();
+        assert_eq!(child.text, "    child");
+        assert_eq!(child.detail, "Verified");
         assert_eq!(rows.get(2).unwrap().id, 1);
         assert_eq!(rows.into_iter().nth(3).unwrap().id, 2);
         items[0].expanded = false;

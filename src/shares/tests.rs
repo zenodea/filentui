@@ -89,9 +89,21 @@ async fn both_share_tabs_are_discoverable_at_minimum_width() {
 #[tokio::test]
 async fn rendered_tab_labels_are_mouse_targets_after_resize() {
     let (_home, mut app) = app();
-    for width in [25, 52, 120] {
+    for width in [25, 34, 35, 40, 44, 45, 52, 71, 72, 76, 120] {
         let frame = screen(&mut app, width);
         let header = frame.lines().next().unwrap();
+        assert!(
+            header.contains(if width < 35 { "2 ↓" } else { "2 Downloads" }),
+            "{header}"
+        );
+        assert!(
+            header.contains(if width < 72 {
+                "4 Out"
+            } else {
+                "4 Shared with others"
+            }),
+            "{header}"
+        );
         for (digit, tab) in [
             ('1', Tab::Files),
             ('2', Tab::Queue),

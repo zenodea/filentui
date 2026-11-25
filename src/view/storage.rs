@@ -1,11 +1,11 @@
-use super::{caption, dim};
+use super::{caption, dim, panel};
 use crate::{StorageState, browser::size};
 use ratatui::{
     Frame,
     layout::Rect,
     style::{Color, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, LineGauge},
+    widgets::LineGauge,
 };
 
 pub(super) fn draw(f: &mut Frame, state: &StorageState, area: Rect) {
@@ -13,7 +13,7 @@ pub(super) fn draw(f: &mut Frame, state: &StorageState, area: Rect) {
     let inner = if compact {
         area
     } else {
-        let block = Block::default().borders(Borders::ALL).title(" Storage ");
+        let block = panel(" Storage ", area);
         let inner = block.inner(area);
         f.render_widget(block, area);
         inner

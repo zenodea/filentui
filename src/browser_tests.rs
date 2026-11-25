@@ -498,6 +498,82 @@ async fn storage_is_account_wide_and_refreshes_independently_of_listing() {
 }
 
 #[tokio::test]
+async fn file_styles_keep_status_labels_and_align_the_sidebar() {
+    use ratatui::style::Color;
+    let (_home, mut app) = app();
+    let mut items = vec![];
+    for (name, dir, bytes, favourite, mark) in [
+        ("Projects", true, 0, false, "Remote only"),
+        ("Receipts", true, 0, false, "Remote only"),
+        (
+            "design-notes.pdf",
+            false,
+            2_400_000,
+            true,
+            crate::work::MATCH,
+        ),
+        (
+            "field-recording.flac",
+            false,
+            85_000_000,
+            false,
+            "Remote only",
+        ),
+        ("itinerary.md", false, 20_000, false, "Different"),
+        (
+            "lake-at-dusk.jpg",
+            false,
+            5_800_000,
+            true,
+            crate::work::MATCH,
+        ),
+    ] {
+        let e = Entry {
+            size: bytes,
+            favourite,
+            ..entry(name, dir)
+        };
+        items.push((e, mark));
+    }
+    app.browser
+        .install(prepare(items.iter().map(|(e, _)| e.clone()).collect()).unwrap());
+    for (e, mark) in items {
+        app.browser.marks.insert(e.id, mark);
+    }
+    app.browser.table.select(Some(2));
+    app.storage = StorageState::Ready(offline::Storage {
+        used: 37 << 30,
+        limit: 100 << 30,
+        versions: 5 << 30,
+        unfinished: 1 << 30,
+    });
+    let mut term = Terminal::new(TestBackend::new(106, 21)).unwrap();
+    term.draw(|f| view::draw(f, &mut app)).unwrap();
+    let buf = term.backend().buffer();
+    assert!(
+        buf.content
+            .iter()
+            .any(|cell| cell.bg == Color::Cyan && cell.fg == Color::Black)
+    );
+    assert!(
+        buf.content
+            .iter()
+            .any(|cell| cell.symbol() == "✓" && cell.fg == Color::Green)
+    );
+    assert!(
+        buf.content
+            .iter()
+            .any(|cell| cell.symbol() == "♥" && cell.fg == Color::Red)
+    );
+    assert!(buf.content.iter().any(|cell| cell.bg == Color::Blue));
+    let screen = screen_at(&mut app, 106, 21);
+    assert!(
+        screen.contains("╮ ╭") && screen.contains("2 Downloads") && screen.contains("Different"),
+        "{screen}"
+    );
+}
+
+#[tokio::test]
 async fn storage_handles_empty_unknown_full_and_small_screens() {
     let (_home, mut app) = app();
     app.browser.install(prepare(vec![]).unwrap());
