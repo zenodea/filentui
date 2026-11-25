@@ -2,7 +2,7 @@
 mod picker;
 #[cfg(test)]
 mod tests;
-pub use picker::pick_yazi;
+pub use picker::{pick_yazi, reveal_local};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ratatui::layout::Rect;

@@ -227,6 +227,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         &[
             ("Enter", "resolve/expand"),
             ("x", "cancel"),
+            ("O", "reveal"),
             ("Tab", "files"),
             ("h", "help"),
         ]
@@ -242,6 +243,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             ("v", "select"),
             ("d", "download"),
             ("u", "upload"),
+            ("O", "reveal"),
             ("s", "sort"),
             ("f", "favourite"),
             ("h", "help"),
@@ -271,6 +273,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 "v             Enter select mode; v/Space mark, Esc clears\n",
                 "d / u         Download cursor or marked set / upload with Yazi\n",
                 "i / p / o     More details / preview / open externally\n",
+                "O             Reveal local copy (Files or Downloads)\n",
                 "r / V         Refresh list and storage / verify file or folder\n",
                 "s             Sort by name / most recent\n",
                 "f / F         Toggle favourite / filter this folder’s favourites\n",

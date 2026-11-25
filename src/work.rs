@@ -30,6 +30,10 @@ impl Intent {
         }
     }
 }
+pub enum FileManager {
+    ChooseUploads,
+    Reveal(PathBuf),
+}
 pub enum Dialog {
     Quit,
     Upload(Vec<PathBuf>),
@@ -46,7 +50,7 @@ pub struct Work {
     explicit_check: Option<JoinHandle<()>>,
     pub qcursor: usize,
     pub qoffset: usize,
-    pub pick: bool,
+    pub file_manager: Option<FileManager>,
     pub dialog: Option<Dialog>,
     after: HashMap<Id, (Intent, Entry, PathBuf)>,
     preview: PreviewWorker,
@@ -72,7 +76,7 @@ impl Work {
             explicit_check: None,
             qcursor: 0,
             qoffset: 0,
-            pick: false,
+            file_manager: None,
             dialog: None,
             after: HashMap::new(),
             preview: PreviewWorker::new(),
@@ -275,11 +279,33 @@ impl App {
             false
         }
     }
-    pub fn picked(&mut self, paths: io::Result<Vec<PathBuf>>) {
-        match paths {
-            Ok(v) if !v.is_empty() => self.work.dialog = Some(Dialog::Upload(v)),
-            Ok(_) => self.status = "Upload cancelled".into(),
-            Err(e) => self.status = format!("Yazi: {}", visible(&e.to_string())),
+    pub fn reveal_selected(&mut self) {
+        let path = match self.tab {
+            Tab::Files => self
+                .browser
+                .selected()
+                .map(|e| self.local_parent().join(&e.name)),
+            Tab::Queue => match self.work.queue.rows().get(self.work.qcursor) {
+                Some(row) if row.download_path.is_none() => {
+                    self.status = "O reveals downloads, not upload sources".into();
+                    return;
+                }
+                row => row.and_then(|r| r.download_path).map(Path::to_owned),
+            },
+            Tab::Shares(_) => return,
+        };
+        if let Some(path) = path {
+            self.work.file_manager = Some(FileManager::Reveal(path));
+        } else {
+            self.status = "Select a file or folder to reveal".into();
+        }
+    }
+    pub fn file_manager_done(&mut self, result: io::Result<Option<Vec<PathBuf>>>) {
+        match result {
+            Ok(Some(v)) if !v.is_empty() => self.work.dialog = Some(Dialog::Upload(v)),
+            Ok(Some(_)) => self.status = "Upload cancelled".into(),
+            Ok(None) => self.status = "Opened local file manager".into(),
+            Err(e) => self.status = format!("File manager: {}", visible(&e.to_string())),
         }
     }
     pub fn dialog_text(&self) -> Option<(&'static str, String)> {

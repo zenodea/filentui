@@ -281,8 +281,9 @@ impl Item {
 }
 
 /// A returned id always addresses a whole job, including on its expanded child rows.
-pub struct Row {
+pub struct Row<'a> {
     pub id: Id,
+    pub download_path: Option<&'a std::path::Path>,
     pub text: String,
     pub detail: String,
 }
@@ -290,7 +291,7 @@ pub struct Row {
 /// Lightweight view: navigation and viewport clipping don't format hidden rows.
 pub struct Rows<'a>(&'a [Item]);
 
-impl Rows<'_> {
+impl<'a> Rows<'a> {
     pub fn len(&self) -> usize {
         self.0
             .iter()
@@ -300,14 +301,14 @@ impl Rows<'_> {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
-    pub fn get(&self, index: usize) -> Option<Row> {
+    pub fn get(&self, index: usize) -> Option<Row<'a>> {
         Rows(self.0).into_iter().nth(index)
     }
 }
 
 impl<'a> IntoIterator for Rows<'a> {
-    type Item = Row;
-    type IntoIter = Box<dyn Iterator<Item = Row> + 'a>;
+    type Item = Row<'a>;
+    type IntoIter = Box<dyn Iterator<Item = Self::Item> + 'a>;
 
     fn into_iter(self) -> Self::IntoIter {
         enum Line<'a> {
@@ -323,6 +324,10 @@ impl<'a> IntoIterator for Rows<'a> {
                 .map(move |line| (i, line))
         });
         Box::new(lines.map(|(i, line)| {
+            let path = match line {
+                Line::Child(path, _) => path,
+                _ => i.key.local.as_path(),
+            };
             let (text, detail) = match line {
                 Line::Title => (
                     format!("{} {}", if i.expanded { "▾" } else { "▸" }, i.title(true)),
@@ -342,6 +347,7 @@ impl<'a> IntoIterator for Rows<'a> {
             };
             Row {
                 id: i.id,
+                download_path: (!i.key.upload).then_some(path),
                 text,
                 detail,
             }
@@ -709,6 +715,10 @@ mod tests {
         let child = rows.get(2).unwrap();
         assert_eq!(child.text, "    child");
         assert_eq!(child.detail, "Verified");
+        assert_eq!(
+            child.download_path,
+            Some(std::path::Path::new("/mirror/folder/child"))
+        );
         assert_eq!(rows.get(2).unwrap().id, 1);
         assert_eq!(rows.into_iter().nth(3).unwrap().id, 2);
         items[0].expanded = false;

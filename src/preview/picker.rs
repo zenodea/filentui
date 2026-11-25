@@ -3,9 +3,80 @@ use std::fs;
 use std::io::{self, Read};
 use std::os::unix::{ffi::OsStrExt, fs::PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 
 const MAX_CHOOSER: u64 = 1024 * 1024;
+
+/// Reveal an existing local entry. The caller suspends its TUI and restores it on all exits.
+/// Yazi inherits the terminal; the desktop fallback receives only a directory and no terminal I/O.
+/// Both launchers take paths, so a concurrent rename after the metadata check is possible.
+pub fn reveal_local(path: &Path) -> io::Result<()> {
+    if let Some(mut child) = run_reveal(path, Command::new("yazi"), Command::new("xdg-open"))? {
+        // Some desktop managers live until their window closes; give the TUI back immediately.
+        std::thread::spawn(move || child.wait());
+    }
+    Ok(())
+}
+
+fn run_reveal(path: &Path, mut yazi: Command, mut desktop: Command) -> io::Result<Option<Child>> {
+    use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
+    if !path.is_absolute()
+        || path
+            .as_os_str()
+            .as_bytes()
+            .split(|&b| b == b'/')
+            .any(|c| c == b".." || c == b".")
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "reveal requires an absolute local path without traversal",
+        ));
+    }
+    // O_PATH fetches metadata only: no content reads, device activation, or FIFO waits.
+    let fd = openat2(
+        CWD,
+        path,
+        OFlags::PATH | OFlags::CLOEXEC,
+        Mode::empty(),
+        ResolveFlags::NO_SYMLINKS,
+    )
+    .map_err(|e| match e {
+        rustix::io::Errno::NOENT => {
+            io::Error::new(io::ErrorKind::NotFound, "local item does not exist")
+        }
+        rustix::io::Errno::LOOP => io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "cannot reveal through a symlink",
+        ),
+        e => io::Error::other(format!("cannot inspect local item: {e}")),
+    })?;
+    let meta = fs::File::from(fd).metadata()?;
+    let folder = if meta.is_dir() {
+        path
+    } else if meta.is_file() {
+        path.parent().expect("absolute regular file has a parent")
+    } else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "only regular files and directories can be revealed",
+        ));
+    };
+    match yazi.arg("--").arg(path).status() {
+        Ok(s) if s.success() => return Ok(None),
+        Ok(s) => return Err(io::Error::other(format!("Yazi exited with {s}"))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+        Err(e) => return Err(io::Error::other(format!("could not start Yazi: {e}"))),
+    }
+    // A trailing slash requires a directory even if the name was replaced with a regular file.
+    desktop
+        .arg(folder.join(""))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(Some)
+        .map_err(|e| io::Error::other(format!("Yazi unavailable; could not start xdg-open: {e}")))
+}
 
 /// Run in the foreground **after** the caller suspends its TUI. Empty means cancelled.
 /// The caller must restore its TUI even if launching Yazi fails.
@@ -82,6 +153,77 @@ fn parse_selection(bytes: &[u8]) -> io::Result<Vec<PathBuf>> {
 mod tests {
     use super::*;
     use std::fs::File;
+
+    // The shell is only a fake executable in tests; its script never evaluates path bytes.
+    fn recorder(log: &Path, exit: &str) -> Command {
+        let mut cmd = Command::new("sh");
+        cmd.env("LOG", log).env("RESULT", exit).args([
+            "-c",
+            r#"printf '%s\0' "$@" > "$LOG"; exit "$RESULT""#,
+            "fake-launcher",
+        ]);
+        cmd
+    }
+
+    #[test]
+    fn reveal_passes_exact_file_or_folder_without_chooser_and_fallback_only_gets_directory() {
+        let d = tempfile::tempdir().unwrap();
+        let folder = d.path().join("--one dir; $(false)");
+        fs::create_dir(&folder).unwrap();
+        let file = folder.join(OsStr::from_bytes(b"one file\n'\xff'"));
+        File::create(&file).unwrap();
+        let log = d.path().join("argv");
+        let absent = d.path().join("absent-launcher");
+        for target in [&file, &folder] {
+            run_reveal(target, recorder(&log, "0"), Command::new(&absent)).unwrap();
+            assert_eq!(
+                fs::read(&log).unwrap(),
+                [b"--\0", target.as_os_str().as_bytes(), b"\0"].concat()
+            );
+            let mut desktop = run_reveal(target, Command::new(&absent), recorder(&log, "0"))
+                .unwrap()
+                .unwrap();
+            assert!(desktop.wait().unwrap().success());
+            assert_eq!(
+                fs::read(&log).unwrap(),
+                [folder.as_os_str().as_bytes(), b"/\0"].concat()
+            );
+        }
+        let err = run_reveal(&file, recorder(&log, "1"), recorder(&log, "0")).unwrap_err();
+        assert!(err.to_string().contains("Yazi exited")); // nonzero is not a missing executable
+        let err = run_reveal(&file, Command::new(&absent), Command::new(&absent)).unwrap_err();
+        assert_ne!(err.kind(), io::ErrorKind::NotFound);
+        assert!(err.to_string().contains("xdg-open"));
+    }
+
+    #[test]
+    fn reveal_refuses_missing_unsafe_or_special_items_before_any_launcher() {
+        use rustix::fs::{CWD, Mode, mkfifoat};
+        let d = tempfile::tempdir().unwrap();
+        let log = d.path().join("argv");
+        let reveal =
+            |p: &Path| run_reveal(p, recorder(&log, "0"), recorder(&log, "0")).unwrap_err();
+        let file = d.path().join("file");
+        assert_eq!(reveal(&file).kind(), io::ErrorKind::NotFound);
+        assert!(!file.exists());
+        File::create(&file).unwrap();
+        let symlink = d.path().join("link");
+        let via = d.path().join("via");
+        std::os::unix::fs::symlink(&file, &symlink).unwrap();
+        std::os::unix::fs::symlink(d.path(), &via).unwrap();
+        let fifo = d.path().join("pipe");
+        mkfifoat(CWD, &fifo, Mode::RUSR | Mode::WUSR).unwrap();
+        for p in [
+            Path::new("relative"),
+            &d.path().join("absent/../file"),
+            &symlink,
+            &via.join("file"),
+            &fifo,
+        ] {
+            assert_eq!(reveal(p).kind(), io::ErrorKind::InvalidInput);
+        }
+        assert!(!log.exists());
+    }
 
     #[test]
     fn multiselect_keeps_literal_bytes_and_accepts_cancellation() {

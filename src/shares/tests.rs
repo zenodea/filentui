@@ -38,10 +38,14 @@ async fn browsing_uses_the_share_handle_and_preserves_each_tab() {
         press(&mut app, KeyCode::Enter);
         assert!(screen(&mut app, 60).contains("File · 123 B"));
         press(&mut app, KeyCode::Esc);
-        for code in ['u', 'd', 'v', 'p', 'o', 'x', 'R'] {
+        for code in ['u', 'd', 'v', 'p', 'o', 'O', 'x', 'R'] {
             press(&mut app, KeyCode::Char(code));
         }
-        assert!(app.work.dialog.is_none() && !app.work.pick && app.work.queue.rows().is_empty());
+        assert!(
+            app.work.dialog.is_none()
+                && app.work.file_manager.is_none()
+                && app.work.queue.rows().is_empty()
+        );
         press(&mut app, KeyCode::Left);
         listed(&mut app, dir).await;
         press(&mut app, KeyCode::Backspace);

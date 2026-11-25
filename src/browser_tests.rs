@@ -70,7 +70,7 @@ async fn half_page_uses_visible_height_and_never_picks_or_queues() {
         assert_eq!(app.browser.table.selected(), Some(0));
     }
     assert_eq!(app.browser.selection.as_ref().unwrap().len(), 1);
-    assert!(!app.work.pick && app.work.queue.rows().is_empty());
+    assert!(app.work.file_manager.is_none() && app.work.queue.rows().is_empty());
     assert!(app.remote.0.lock().unwrap().is_empty());
     for e in entries {
         app.work
@@ -646,6 +646,38 @@ async fn storage_handles_empty_unknown_full_and_small_screens() {
         "{small}"
     );
     assert!(screen_at(&mut app, 24, 6).contains("Enlarge terminal"));
+}
+
+#[tokio::test]
+async fn reveal_uses_the_highlighted_local_path_not_marks_or_uploads() {
+    use crate::work::FileManager;
+    let (home, mut app) = app();
+    app.browser
+        .install(prepare(vec![entry("nested", true)]).unwrap());
+    press(&mut app, KeyCode::Enter);
+    app.browser
+        .install(prepare(vec![entry("first", false), entry("notes 2.txt", false)]).unwrap());
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Down);
+    let expected = home.path().join("Filen/nested/notes 2.txt");
+    press(&mut app, KeyCode::Char('O'));
+    assert!(matches!(app.work.file_manager.take(),Some(FileManager::Reveal(p)) if p==expected));
+    assert!(app.work.queue.rows().is_empty() && app.work.dialog.is_none());
+    app.file_manager_done(Ok(None));
+    assert!(app.work.dialog.is_none());
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Char('d'));
+    press(&mut app, KeyCode::Char('2'));
+    press(&mut app, KeyCode::Char('O'));
+    assert!(matches!(app.work.file_manager.take(),Some(FileManager::Reveal(p)) if p==expected));
+    assert!(!expected.exists());
+    app.work.queue.enqueue(
+        crate::queue::Job::upload(home.path().join("source.txt"), app.remote.root()).unwrap(),
+    );
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Char('O'));
+    assert!(app.work.file_manager.is_none() && app.status.contains("upload sources"));
 }
 
 #[tokio::test]

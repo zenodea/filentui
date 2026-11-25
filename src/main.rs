@@ -267,9 +267,10 @@ impl App {
             KeyCode::Char('3') => self.switch_tab(Tab::Shares(Direction::Incoming)),
             KeyCode::Char('4') => self.switch_tab(Tab::Shares(Direction::Outgoing)),
             KeyCode::Char('h' | '?') => self.help = true,
+            KeyCode::Char('O') => self.reveal_selected(),
             code if self.tab == Tab::Queue => self.queue_key(code),
             code if let Tab::Shares(direction) = self.tab => self.share_key(direction, code),
-            KeyCode::Char('u') => self.work.pick = true,
+            KeyCode::Char('u') => self.work.file_manager = Some(work::FileManager::ChooseUploads),
             KeyCode::Char('d') => self.queue_selected(),
             KeyCode::Char('v') => self.browser.toggle_mark(),
             KeyCode::Char(' ') if self.browser.selection.is_some() => self.browser.toggle_mark(),
@@ -312,27 +313,32 @@ impl App {
         self.refresh();
         let mut dirty = true;
         loop {
-            if self.work.pick {
-                self.work.pick = false;
+            if let Some(action) = self.work.file_manager.take() {
                 self.work.graphics.clear(&mut std::io::stdout())?;
                 drop(session);
                 // Yazi owns the terminal, not the transfer scheduler. Keep servicing completions.
                 let (tx, rx) = std::sync::mpsc::channel();
                 let start = self.work.home.clone();
                 std::thread::spawn(move || {
-                    let _ = tx.send(preview::pick_yazi(&start));
+                    let result = match action {
+                        work::FileManager::ChooseUploads => preview::pick_yazi(&start).map(Some),
+                        work::FileManager::Reveal(path) => {
+                            preview::reveal_local(&path).map(|()| None)
+                        }
+                    };
+                    let _ = tx.send(result);
                 });
-                let picked = loop {
+                let result = loop {
                     match rx.recv_timeout(Duration::from_millis(50)) {
                         Ok(result) => break result,
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                             self.work_tick();
                         }
-                        Err(_) => break Err(std::io::Error::other("file picker stopped")),
+                        Err(_) => break Err(std::io::Error::other("file manager stopped")),
                     }
                 };
                 session = Session::enter()?;
-                self.picked(picked);
+                self.file_manager_done(result);
                 dirty = true;
             }
             dirty |= self.messages();
@@ -347,7 +353,8 @@ impl App {
                 continue;
             }
             for index in 0..64 {
-                if self.work.pick || (index > 0 && !event::poll(Duration::ZERO)?) {
+                if self.work.file_manager.is_some() || (index > 0 && !event::poll(Duration::ZERO)?)
+                {
                     break;
                 }
                 match event::read()? {

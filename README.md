@@ -27,7 +27,7 @@ The deadline is fixed when you choose it. Opening the app does not extend it: th
 Optional tools, only needed for their respective actions:
 
 - `/usr/bin/secret-tool` (libsecret) and an unlocked desktop Secret Service such as GNOME Keyring — save and restore a remembered login.
-- `yazi` — select local files and folders for upload.
+- `yazi` — select local files and folders for upload, or reveal an existing download with `O`.
 - `xdg-open` — open a verified local file in your desktop viewer.
 - `magick` (ImageMagick) and `pdftoppm` (Poppler) — local image and first-page PDF previews. Inline images are enabled in direct Kitty, Ghostty, and Rex terminals. Elsewhere the details pane still works. Preview inputs are limited to 64 MiB and rendering is time-limited.
 
@@ -46,12 +46,15 @@ Optional tools, only needed for their respective actions:
 | `u` | Open Yazi. Mark files/folders with `Space`, confirm the selection in Yazi, then review the remote destination in the TUI before pressing `y` |
 | `i` | Toggle **More details** (also clickable); `Esc` closes it |
 | `o` / `p` | Open externally / preview. If the local copy isn't verified, explicitly confirm a download first |
+| `O` (Shift+O) | Reveal the highlighted local copy in Yazi: select the file or enter the folder. Also works on a download or its expanded child in **Downloads**. If Yazi isn’t installed, open the containing folder in the desktop file manager. |
 | `r` / `V` | Refresh the listing and storage usage / verify the highlighted entry, including a folder’s descendants |
 | `1` / `2` | Files / Downloads. `Tab` switches between them. |
 | `3` / `4` | Shared with me / Shared with others. You can also click any tab label. |
 | `h` / `?`, `q` | Help / quit |
 
 In **Files**, the sidebar shows account capacity, including space used by versions and unfinished uploads, below the selected item. Short terminals show a smaller gauge; narrow terminals show a storage summary in More details (`i`). Usage comes from Filen at launch and on `r`, not from scanning your files. `[*]` means marked for an action, `♥` means favourite, and `✓` means verified locally. Filtering never queues a hidden row.
+
+`O` uses the path that exists under `~/Filen/`, even if you edited the file. It never downloads, verifies, or replaces anything. Quit Yazi with `q` to return where you were; transfers continue while it’s open. Lowercase `o` still opens the verified file itself.
 
 The **Shared** tabs list direct shares with Filen users, not public links. Enter folders, inspect files with `i`, or press `r` to refresh. They’re browse-only: no transfers, creating shares, or revoking access from those tabs.
 
