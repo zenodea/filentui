@@ -87,7 +87,10 @@ if [[ -z $rustup ]]; then
     [[ -x $rustup ]] || die "Bootstrap did not create $rustup"
 fi
 printf 'Building filentui with %s and Cargo.lock…\n' "$channel"
-"$rustup" toolchain install "$channel" --profile minimal --no-self-update
+export RUSTUP_TOOLCHAIN="$channel"
+if ! "$rustup" run "$channel" rustc --version >/dev/null 2>&1; then
+    "$rustup" toolchain install "$channel" --profile minimal --no-self-update
+fi
 "$rustup" run "$channel" cargo install --locked --profile release --path . --bin filentui --root "$stage"
 [[ -f $stage/bin/filentui && -x $stage/bin/filentui && ! -L $stage/bin/filentui ]] || die 'Cargo did not produce an executable.'
 mv -fT -- "$stage/bin/filentui" "$bin/filentui"
@@ -103,7 +106,8 @@ add_line() {
         printf 'Updated %s\n' "$rc"
     fi
 }
-path_cmd='case ":${PATH:-}:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin${PATH:+:$PATH}" ;; esac'
+# Pad both ends with colons so we can move an exact PATH entry, even in POSIX .profile.
+path_cmd='PATH=${PATH:+:$PATH:}; case $PATH in *":$HOME/.local/bin:"*) PATH=${PATH%%":$HOME/.local/bin:"*}:${PATH#*":$HOME/.local/bin:"} ;; esac; export PATH="$HOME/.local/bin${PATH%:}"'
 profiles=()
 shell=${SHELL:-}
 case ${shell##*/} in
@@ -117,10 +121,14 @@ case ${shell##*/} in
     zsh) profiles+=("${ZDOTDIR:-$HOME}/.zshrc") ;;
     fish)
         profiles+=("${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/filentui-path.fish")
-        path_cmd='fish_add_path --path "$HOME/.local/bin"' ;;
+        path_cmd='fish_add_path --path --move "$HOME/.local/bin"' ;;
     sh|dash|ksh) profiles+=("$HOME/.profile") ;;
     *) path_cmd=''; printf '%s\n' 'Unknown shell: add ~/.local/bin to PATH yourself.' ;;
 esac
+current=$(type -P filentui || true)
+if [[ -n $current && ! $current -ef $bin/filentui ]]; then
+    printf 'Your current PATH selects %s. Put ~/.local/bin first to use the new installation.\n' "$current"
+fi
 if [[ -n $path_cmd ]]; then printf 'For this terminal, run:\n  %s\n  filentui\n' "$path_cmd"; fi
 if $modify_path; then
     for rc in "${profiles[@]}"; do add_line "$rc"; done
