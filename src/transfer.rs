@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 mod checks;
 mod evidence;
 mod io;
-mod local;
+pub(crate) mod local;
 #[cfg(test)]
 mod tests;
 pub use checks::{Checks, Status};

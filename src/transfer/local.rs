@@ -12,14 +12,14 @@ use std::{
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Kind {
+pub(crate) enum Kind {
     Dir,
     File,
     Other,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct Stamp {
+pub(crate) struct Stamp {
     pub kind: Kind,
     dev: u64,
     ino: u64,
@@ -27,7 +27,7 @@ pub(super) struct Stamp {
     ctime: (i64, i64),
 }
 impl Stamp {
-    fn of(m: std::fs::Metadata) -> Self {
+    pub(crate) fn of(m: std::fs::Metadata) -> Self {
         Self {
             kind: if m.is_file() {
                 Kind::File
@@ -44,7 +44,7 @@ impl Stamp {
     }
 }
 
-pub(super) fn validate(path: &Path) -> Result<()> {
+pub(crate) fn validate(path: &Path) -> Result<()> {
     ensure!(
         path.is_absolute()
             && path
@@ -57,7 +57,7 @@ pub(super) fn validate(path: &Path) -> Result<()> {
 
 // SDK path-only methods receive a reference to the open file, never a path
 // through mutable user-controlled ancestors. Used only while the fd is held.
-pub(super) fn fd_path(f: &File) -> PathBuf {
+pub(crate) fn fd_path(f: &File) -> PathBuf {
     #[cfg(target_os = "linux")]
     let prefix = "/proc/self/fd";
     #[cfg(not(target_os = "linux"))]
@@ -70,7 +70,7 @@ pub(super) struct Children {
     pub entries: Vec<(String, bool)>, // (component, is_directory)
 }
 
-pub(super) struct Place {
+pub(crate) struct Place {
     pub dir: File,
     pub name: OsString,
 }
@@ -114,7 +114,10 @@ impl Place {
         ensure!(f.metadata()?.is_file(), "not a regular file");
         Ok(f)
     }
-    pub fn children(&self, cancel: &tokio_util::sync::CancellationToken) -> Result<Children> {
+    pub(super) fn children(
+        &self,
+        cancel: &tokio_util::sync::CancellationToken,
+    ) -> Result<Children> {
         let dir = child_dir(&self.dir, &self.name, false)?;
         let m = dir.metadata()?;
         let mut entries = Vec::new();
@@ -187,7 +190,7 @@ pub(super) async fn hash(file: &File) -> Result<(Stamp, String)> {
     Ok((before, digest.finalize().to_hex().to_string()))
 }
 
-pub(super) fn not_found(e: &anyhow::Error) -> bool {
+pub(crate) fn not_found(e: &anyhow::Error) -> bool {
     e.downcast_ref::<io::Error>()
         .is_some_and(|e| e.kind() == io::ErrorKind::NotFound)
 }
