@@ -1,0 +1,23 @@
+[package]
+name = "filen-tui"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+blake3 = "1"
+crossterm = "0.29"
+filen-sdk-rs = { git = "https://github.com/FilenCloudDienste/filen-rs", rev = "c93cedd1f7c3968c5e6a28e260ff4b302c2f12f6", default-features = false, features = ["multi-threaded-crypto"] }
+futures = "0.3"
+libc = "0.2"
+ratatui = "0.30"
+rpassword = "7"
+rustix = { version = "1", features = ["fs"] }
+tempfile = "3"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["compat", "rt"] }
+zeroize = "1"
+
+[profile.dev]
+debug = 0

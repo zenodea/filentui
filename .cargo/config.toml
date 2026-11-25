@@ -1,0 +1,3 @@
+# Required by the pinned SDK's asynchronous request implementations.
+[build]
+rustflags = ["-Zhigher-ranked-assumptions"]

@@ -1,0 +1,5 @@
+# Match the compiler used to test the pinned filen-sdk-rs revision.
+[toolchain]
+channel = "nightly-2026-02-20"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
