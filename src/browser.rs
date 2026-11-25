@@ -10,9 +10,17 @@ pub struct Place {
     offset: usize,
 }
 
+#[derive(Default)]
+pub struct Listing {
+    pub entries: Vec<Entry>,
+    by_name: Vec<usize>,
+    by_recent: Vec<usize>,
+}
+
 pub struct Browser {
     pub trail: Vec<Place>,
-    pub files: Vec<Entry>,
+    pub listing: Listing,
+    pub recent: bool,
     pub table: TableState,
     pub generation: u64,
     pub loading: bool,
@@ -27,7 +35,8 @@ impl Browser {
                 selected: None,
                 offset: 0,
             }],
-            files: vec![],
+            listing: Listing::default(),
+            recent: false,
             table: TableState::default(),
             generation: 0,
             loading: true,
@@ -38,8 +47,21 @@ impl Browser {
     pub fn folder(&self) -> &Entry {
         &self.trail.last().unwrap().folder
     }
+    pub fn rows(&self) -> impl ExactSizeIterator<Item = &Entry> {
+        let order = if self.recent {
+            &self.listing.by_recent
+        } else {
+            &self.listing.by_name
+        };
+        order.iter().map(|&i| &self.listing.entries[i])
+    }
     pub fn selected(&self) -> Option<&Entry> {
-        self.table.selected().and_then(|i| self.files.get(i))
+        self.rows().nth(self.table.selected()?)
+    }
+    pub fn toggle_sort(&mut self) {
+        self.remember();
+        self.recent = !self.recent;
+        self.restore_selection();
     }
     pub fn relative(&self) -> PathBuf {
         self.trail.iter().skip(1).map(|p| &p.folder.name).collect()
@@ -82,7 +104,7 @@ impl Browser {
         true
     }
     fn clear(&mut self) {
-        self.files.clear();
+        self.listing = Listing::default();
         self.table = TableState::default();
         self.marks.clear();
     }
@@ -92,37 +114,41 @@ impl Browser {
         self.loading = true;
         self.generation
     }
-    pub fn install(&mut self, entries: Vec<Entry>) {
+    pub fn install(&mut self, listing: Listing) {
         // The user can move while a refresh is running. Preserve that selection too.
         self.remember();
-        self.files = entries;
+        self.listing = listing;
+        self.restore_selection();
+        self.marks.clear();
+        self.loading = false;
+    }
+    fn restore_selection(&mut self) {
         let place = self.trail.last().unwrap();
         let selected = place
             .selected
             .as_ref()
-            .and_then(|id| self.files.iter().position(|f| &f.id == id))
+            .and_then(|id| self.rows().position(|f| &f.id == id))
             .unwrap_or(0);
-        self.table
-            .select((!self.files.is_empty()).then_some(selected));
-        *self.table.offset_mut() = place.offset.min(self.files.len().saturating_sub(1));
-        self.marks.clear();
-        self.loading = false;
+        let len = self.rows().len();
+        self.table.select((len > 0).then_some(selected));
+        *self.table.offset_mut() = place.offset.min(len.saturating_sub(1));
     }
     pub fn step(&mut self, delta: isize) {
-        if !self.files.is_empty() {
+        let len = self.rows().len();
+        if len > 0 {
             self.table.select(Some(
                 self.table
                     .selected()
                     .unwrap_or(0)
                     .saturating_add_signed(delta)
-                    .min(self.files.len() - 1),
+                    .min(len - 1),
             ));
         }
     }
 }
 
 // A remote name is data, never a path or a terminal control sequence.
-pub fn prepare(mut entries: Vec<Entry>) -> Result<Vec<Entry>> {
+pub fn prepare(entries: Vec<Entry>) -> Result<Listing> {
     use std::collections::HashSet;
     let mut names = HashSet::new();
     for e in &entries {
@@ -135,8 +161,19 @@ pub fn prepare(mut entries: Vec<Entry>) -> Result<Vec<Entry>> {
             "Filen returned duplicate names; folder is ambiguous"
         );
     }
-    entries.sort_by_cached_key(|e| (!e.is_dir, e.name.to_lowercase()));
-    Ok(entries)
+    // Build both orders on the listing worker, never on a keypress or redraw.
+    let mut by_name: Vec<_> = (0..entries.len()).collect();
+    by_name.sort_by_cached_key(|&i| {
+        let e = &entries[i];
+        (!e.is_dir, e.name.to_lowercase(), &e.name)
+    });
+    let mut by_recent = by_name.clone();
+    by_recent.sort_by_key(|&i| std::cmp::Reverse(entries[i].recent_ms));
+    Ok(Listing {
+        entries,
+        by_name,
+        by_recent,
+    })
 }
 fn valid_name(s: &str) -> bool {
     !s.is_empty() && s != "." && s != ".." && !s.contains(['/', '\0'])

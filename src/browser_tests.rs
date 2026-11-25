@@ -1,7 +1,7 @@
 #[path = "../tests/support/offline.rs"]
 pub(super) mod offline;
 
-use crate::{App, Message, view};
+use crate::{App, Message, browser::prepare, view};
 use crossterm::event::{KeyCode, KeyEvent};
 use filen_tui::remote::Entry;
 use ratatui::{Terminal, backend::TestBackend};
@@ -13,6 +13,7 @@ fn entry(name: &str, is_dir: bool) -> Entry {
         name: name.into(),
         is_dir,
         size: 0,
+        recent_ms: 0,
         hash: None,
     }
 }
@@ -46,7 +47,7 @@ async fn back_restores_a_large_folder_and_ignores_a_late_child_listing() {
     let mut parent: Vec<_> = (0..10_000)
         .map(|n| entry(&format!("folder-{n:05}"), true))
         .collect();
-    app.browser.install(parent.clone());
+    app.browser.install(prepare(parent.clone()).unwrap());
     press(&mut app, KeyCode::End);
     assert!(screen(&mut app, 80).contains("› folder-09999/"));
     let offset = app.browser.table.offset();
@@ -60,12 +61,12 @@ async fn back_restores_a_large_folder_and_ignores_a_late_child_listing() {
     parent.remove(0);
     parent.push(entry("new-sibling", true));
     app.tx
-        .send(Message::Listing(app.browser.generation, Ok(parent)))
+        .send(Message::Listing(app.browser.generation, prepare(parent)))
         .unwrap();
     app.tx
         .send(Message::Listing(
             child_request,
-            Ok(vec![entry("outdated.pdf", false)]),
+            prepare(vec![entry("outdated.pdf", false)]),
         ))
         .unwrap();
     app.messages();
@@ -78,12 +79,52 @@ async fn back_restores_a_large_folder_and_ignores_a_late_child_listing() {
 }
 
 #[tokio::test]
+async fn sort_toggles_locally_and_keeps_selection_across_refresh() {
+    let (_home, mut app) = app();
+    let timed = |name, dir, recent_ms| Entry {
+        recent_ms,
+        ..entry(name, dir)
+    };
+    let items = vec![
+        timed("z", false, 3),
+        timed("b", true, 1),
+        timed("A", false, 3),
+    ];
+    app.browser.install(prepare(items.clone()).unwrap());
+    assert_eq!(
+        app.browser
+            .rows()
+            .map(|e| e.name.as_str())
+            .collect::<Vec<_>>(),
+        ["b", "A", "z"]
+    );
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(
+        app.browser
+            .rows()
+            .map(|e| e.name.as_str())
+            .collect::<Vec<_>>(),
+        ["A", "z", "b"]
+    );
+    assert!(screen(&mut app, 90).contains("Recent"));
+    assert_eq!(app.browser.selected().unwrap().id, "id-b");
+    app.browser.install(prepare(items).unwrap());
+    assert_eq!(app.browser.table.selected(), Some(2));
+    press(&mut app, KeyCode::Char('s'));
+    assert_eq!(app.browser.table.selected(), Some(0));
+    assert!(app.listing.is_none());
+}
+
+#[tokio::test]
 async fn highlight_and_responsive_details_remain_local() {
     let (_home, mut app) = app();
-    app.browser.install(vec![
-        entry("first.txt", false),
-        entry("selected.pdf", false),
-    ]);
+    app.browser.install(
+        prepare(vec![
+            entry("first.txt", false),
+            entry("selected.pdf", false),
+        ])
+        .unwrap(),
+    );
     press(&mut app, KeyCode::Down);
     let wide = screen(&mut app, 120);
     assert!(
@@ -120,7 +161,9 @@ async fn explicit_download_marks_the_right_file_while_browsing() {
     file.size = offline::BODY.len() as u64;
     file.hash = Some(blake3::hash(offline::BODY).to_hex().to_string());
     let id = file.id.clone();
-    app.browser.install(vec![file, entry("other.txt", false)]);
+    app.browser
+        .install(prepare(vec![file, entry("other.txt", false)]).unwrap());
+    press(&mut app, KeyCode::End);
     press(&mut app, KeyCode::Char('d'));
     press(&mut app, KeyCode::Tab);
     let queue = screen(&mut app, 100);
@@ -129,7 +172,7 @@ async fn explicit_download_marks_the_right_file_while_browsing() {
         "{queue}"
     );
     press(&mut app, KeyCode::Tab);
-    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Up);
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         while app.work.queue.busy() {
             app.messages();

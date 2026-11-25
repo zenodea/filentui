@@ -129,7 +129,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         popup(
             f,
             " Help ",
-            "↑/↓ or j/k   Move selection · PgUp/PgDn page\nEnter/→       Enter folder or inspect file\n←/Backspace   Parent folder\nd / u         Download selection / upload with Yazi\ni / p / o     More details / preview / open externally\nr / v         Refresh listing / verify selected tree\nTab or 1/2    Switch between Files and Queue\nQueue: Enter  Resolve conflict or expand job\nQueue: Space  Expand job     x cancel/remove\nq             Quit\n\nPress any key to return.",
+            "↑/↓ or j/k   Move selection · PgUp/PgDn page\nEnter/→       Enter folder or inspect file\n←/Backspace   Parent folder\nd / u         Download selection / upload with Yazi\ni / p / o     More details / preview / open externally\nr / v         Refresh listing / verify selected tree\ns             Sort by name / newest modification first\n              No modification time (folders): creation, then server time\nTab or 1/2    Switch between Files and Queue\nQueue: Enter  Resolve conflict or expand job\nQueue: Space  Expand job     x cancel/remove\nq             Quit\n\nPress any key to return.",
         );
     }
 }
@@ -172,9 +172,11 @@ fn queue_view(f: &mut Frame, app: &mut App, area: Rect) {
     f.render_widget(Paragraph::new(lines), inner);
 }
 fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(format!(" Files · {} ", app.browser.files.len()));
+    let block = Block::default().borders(Borders::ALL).title(format!(
+        " Files · {} · {} ",
+        app.browser.rows().len(),
+        if app.browser.recent { "Recent" } else { "Name" }
+    ));
     let inner = block.inner(area);
     f.render_widget(block, area);
     if inner.height == 0 {
@@ -192,8 +194,7 @@ fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
     // Format only the visible rows, even in a folder with thousands of entries.
     let rows = app
         .browser
-        .files
-        .iter()
+        .rows()
         .enumerate()
         .skip(offset)
         .take(rows_area.height as usize)
@@ -244,7 +245,7 @@ fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
         Table::new(rows, widths).header(Row::new(["  Name", "Size", "Local"]).style(dim())),
         inner,
     );
-    if app.browser.files.is_empty() && !app.browser.loading {
+    if app.browser.rows().len() == 0 && !app.browser.loading {
         f.render_widget(
             Paragraph::new(if app.status.starts_with("List failed:") {
                 "  Folder unavailable"

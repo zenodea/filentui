@@ -99,7 +99,7 @@ impl App {
     }
     pub fn start_checks(&mut self) {
         let parent = self.local_parent();
-        let files = self.browser.files.clone();
+        let files = self.browser.listing.entries.clone();
         let g = self.browser.generation;
         let (tx, checks) = (self.tx.clone(), self.work.checks.clone());
         self.work.listing_check = Some(tokio::spawn(async move {

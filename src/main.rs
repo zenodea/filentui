@@ -29,7 +29,7 @@ use tokio::{
 const HELP: &str = "filentui — browse your Filen drive\n\nUsage: filentui\n       filentui --help | --version\n\nSign in interactively. No password or token is accepted on the command line.\nDownloads go to ~/Filen/ and preserve the remote folder structure.";
 
 enum Message {
-    Listing(u64, Result<Vec<Entry>>),
+    Listing(u64, Result<browser::Listing>),
     Checked(u64, String, Result<transfer::Status>, bool),
     Inspected(u64, Entry, Result<transfer::Status>),
     Use(
@@ -159,6 +159,7 @@ impl App {
             KeyCode::Char('?') | KeyCode::Char('h') => self.help = true,
             KeyCode::Char('i') => self.details = !self.details,
             KeyCode::Char('r') => self.list(),
+            KeyCode::Char('s') => self.browser.toggle_sort(),
             KeyCode::Up | KeyCode::Char('k') => self.browser.step(-1),
             KeyCode::Down | KeyCode::Char('j') => self.browser.step(1),
             KeyCode::PageDown => self.browser.step(self.hit.rows.height.max(1) as isize),
@@ -266,7 +267,7 @@ impl App {
                             {
                                 let i = self.browser.table.offset()
                                     + (m.row - self.hit.rows.y) as usize;
-                                if i < self.browser.files.len() {
+                                if i < self.browser.rows().len() {
                                     self.browser.table.select(Some(i));
                                 }
                             }

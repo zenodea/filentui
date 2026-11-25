@@ -603,6 +603,7 @@ mod tests {
             name: name.into(),
             is_dir: false,
             size: 0,
+            recent_ms: 0,
             hash: None,
         }
     }

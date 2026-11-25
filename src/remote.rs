@@ -4,7 +4,7 @@ use filen_sdk_rs::{
     ErrorKind,
     auth::{Client, http::ClientConfig, unauth::UnauthClient},
     fs::{
-        HasName, HasParent, HasUUID,
+        HasName, HasParent, HasRemoteInfo, HasUUID,
         categories::{DirType, Normal},
         dir::RemoteDirectory,
         file::{
@@ -44,6 +44,9 @@ pub struct Entry {
     pub name: String,
     pub is_dir: bool,
     pub size: u64,
+    /// UTC milliseconds: modification time, then creation time, then Filen's server timestamp.
+    /// Folders have no modification time in the SDK.
+    pub recent_ms: i64,
     /// Lowercase hex BLAKE3 of the entire plaintext, when supplied by Filen.
     pub hash: Option<String>,
 }
@@ -58,6 +61,10 @@ impl Entry {
                 .to_owned(),
             is_dir: true,
             size: 0,
+            recent_ms: dir
+                .created()
+                .unwrap_or_else(|| dir.timestamp())
+                .timestamp_millis(),
             hash: None,
         })
     }
@@ -71,6 +78,11 @@ impl Entry {
                 .to_owned(),
             is_dir: false,
             size: file.size(),
+            recent_ms: file
+                .last_modified()
+                .or_else(|| file.created())
+                .unwrap_or_else(|| file.timestamp())
+                .timestamp_millis(),
             hash: file.hash().map(|h| h.as_sized_str().to_string()),
         })
     }
@@ -185,6 +197,7 @@ impl Remote {
             name: "Filen".into(),
             is_dir: true,
             size: 0,
+            recent_ms: 0,
             hash: None,
         }
     }
@@ -408,6 +421,7 @@ mod tests {
             name: "Cafe\u{301}".into(),
             is_dir,
             size: 0,
+            recent_ms: 0,
             hash: None,
         }
     }
@@ -438,6 +452,21 @@ mod tests {
         assert!(check(vec![file.clone(), folder.clone()], Some("file"), None).is_err());
         assert!(check(vec![file], Some("file"), Some("folder")).is_err());
         assert!(check(vec![folder], Some("file"), None).is_err());
+    }
+
+    #[test]
+    fn folder_recency_uses_creation_before_server_timestamp() {
+        let created = "2024-01-02T12:00:00.123Z".parse().unwrap();
+        let server = "2024-04-05T12:00:00Z".parse().unwrap();
+        let (id, mut meta) = RemoteDirectory::make_parts("folder", created).unwrap();
+        for time in [Some(created), None] {
+            meta.created = time;
+            let dir = RemoteDirectory::new_from_parts(id, meta.clone(), id.into(), server);
+            assert_eq!(
+                Entry::directory(&dir).unwrap().recent_ms,
+                time.unwrap_or(server).timestamp_millis()
+            );
+        }
     }
 
     #[test]
