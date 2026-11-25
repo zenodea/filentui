@@ -242,6 +242,7 @@ impl Text {
         }
         view.set_viewport_offset(left, 0);
         let theme = EditorTheme::default()
+            .base(Style::default())
             .hide_status_line()
             .hide_cursor()
             .selection_style(Style::default().add_modifier(Modifier::REVERSED));
@@ -295,6 +296,25 @@ mod tests {
         keys(&mut t, "iα!");
         t.key(KeyEvent::from(K::Esc));
         assert_eq!(t.body(), "α!more");
+    }
+
+    #[test]
+    fn vim_modes_use_terminal_default_colors() {
+        use ratatui::style::Color;
+        let mut t = Text::new("some text", false);
+        let mut term = Terminal::new(TestBackend::new(16, 2)).unwrap();
+        for keys_to_press in ["", "i", "v", "/"] {
+            keys(&mut t, keys_to_press);
+            term.draw(|f| t.draw(f, f.area())).unwrap();
+            assert!(
+                term.backend()
+                    .buffer()
+                    .content
+                    .iter()
+                    .all(|cell| cell.bg == Color::Reset && cell.fg == Color::Reset)
+            );
+            t.key(KeyEvent::from(K::Esc));
+        }
     }
 
     #[test]
