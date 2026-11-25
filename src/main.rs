@@ -3,6 +3,7 @@ mod browser;
 mod browser_tests;
 mod preview;
 mod queue;
+mod shares;
 mod terminal;
 mod transfer;
 mod view;
@@ -18,7 +19,10 @@ use crossterm::event::{
 #[cfg(not(test))]
 use filen_tui::remote;
 use ratatui::layout::Rect;
-use remote::{Entry, Remote};
+use remote::{
+    Entry, Remote,
+    shares::{Direction, Row as ShareRow},
+};
 use std::{io::IsTerminal, time::Duration};
 use terminal::Session;
 use tokio::{
@@ -34,10 +38,18 @@ enum StorageState {
     Ready(remote::Storage),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Files,
+    Queue,
+    Shares(Direction),
+}
+
 enum Message {
     Storage(Result<remote::Storage>),
     Listing(u64, Result<browser::Listing>),
     Favourite(u64, String, Entry, Result<bool>),
+    Shares(Direction, u64, Result<Vec<ShareRow>>),
     Checked(u64, String, Result<transfer::Status>, bool),
     Inspected(u64, Entry, Result<transfer::Status>),
     Use(
@@ -50,6 +62,8 @@ enum Message {
 }
 struct App {
     remote: Remote,
+    tab: Tab,
+    shares: shares::Views,
     browser: Browser,
     tx: UnboundedSender<Message>,
     rx: UnboundedReceiver<Message>,
@@ -67,6 +81,8 @@ impl App {
         let (tx, rx) = mpsc::unbounded_channel();
         Self {
             work: work::Work::new(remote.clone(), home),
+            tab: Tab::Files,
+            shares: Default::default(),
             browser: Browser::new(remote.root()),
             remote,
             tx,
@@ -138,6 +154,9 @@ impl App {
                         Err(_) => StorageState::Unavailable,
                     };
                 }
+                Message::Shares(direction, generation, result) => {
+                    self.shares.get(direction).install(generation, result);
+                }
                 Message::Listing(g, result) if g == self.browser.generation => {
                     self.browser.loading = false;
                     match result {
@@ -201,12 +220,6 @@ impl App {
         }
         dirty | self.work_tick()
     }
-    fn set_queue_view(&mut self, queue_view: bool) {
-        if queue_view {
-            self.browser.selection = None;
-        }
-        self.work.queue_view = queue_view;
-    }
     fn key(&mut self, key: KeyEvent) -> bool {
         if key.kind == KeyEventKind::Release {
             return true;
@@ -223,11 +236,18 @@ impl App {
         }
         match key.code {
             KeyCode::Char('q') => return self.ask_quit(),
-            KeyCode::Tab | KeyCode::BackTab => self.set_queue_view(!self.work.queue_view),
-            KeyCode::Char('1') => self.set_queue_view(false),
-            KeyCode::Char('2') => self.set_queue_view(true),
-            KeyCode::Char('h' | '?') if self.work.queue_view => self.help = true,
-            code if self.work.queue_view => self.queue_key(code),
+            KeyCode::Tab | KeyCode::BackTab => self.switch_tab(if self.tab == Tab::Queue {
+                Tab::Files
+            } else {
+                Tab::Queue
+            }),
+            KeyCode::Char('1') => self.switch_tab(Tab::Files),
+            KeyCode::Char('2') => self.switch_tab(Tab::Queue),
+            KeyCode::Char('3') => self.switch_tab(Tab::Shares(Direction::Incoming)),
+            KeyCode::Char('4') => self.switch_tab(Tab::Shares(Direction::Outgoing)),
+            KeyCode::Char('h' | '?') => self.help = true,
+            code if self.tab == Tab::Queue => self.queue_key(code),
+            code if let Tab::Shares(direction) = self.tab => self.share_key(direction, code),
             KeyCode::Char('u') => self.work.pick = true,
             KeyCode::Char('d') => self.queue_selected(),
             KeyCode::Char('v') => self.browser.toggle_mark(),
@@ -235,7 +255,6 @@ impl App {
             KeyCode::Char('V') => self.verify_selected(),
             KeyCode::Char('o') => self.use_selected(work::Intent::Open),
             KeyCode::Char('p') => self.use_selected(work::Intent::Preview),
-            KeyCode::Char('?') | KeyCode::Char('h') => self.help = true,
             KeyCode::Char('i') => self.details = !self.details,
             KeyCode::Char('r') => self.refresh(),
             KeyCode::Char('s') => self.browser.toggle_sort(),
@@ -321,22 +340,25 @@ impl App {
                     Event::Resize(_, _) => dirty = true,
                     Event::Mouse(m) if !self.help && self.work.dialog.is_none() => {
                         match m.kind {
-                            MouseEventKind::ScrollUp if self.work.queue_view => self.qstep(-3),
-                            MouseEventKind::ScrollDown if self.work.queue_view => self.qstep(3),
+                            kind if let Tab::Shares(d) = self.tab => {
+                                self.share_mouse(d, kind, m.column, m.row)
+                            }
+                            MouseEventKind::ScrollUp if self.tab == Tab::Queue => self.qstep(-3),
+                            MouseEventKind::ScrollDown if self.tab == Tab::Queue => self.qstep(3),
                             MouseEventKind::Down(MouseButton::Left)
-                                if self.work.queue_view
+                                if self.tab == Tab::Queue
                                     && contains(self.hit.rows, m.column, m.row) =>
                             {
                                 self.work.qcursor =
                                     self.work.qoffset + (m.row - self.hit.rows.y) as usize
                             }
                             MouseEventKind::Down(MouseButton::Left)
-                                if self.work.queue_view
+                                if self.tab == Tab::Queue
                                     && contains(self.hit.details, m.column, m.row) =>
                             {
-                                self.set_queue_view(false)
+                                self.switch_tab(Tab::Files)
                             }
-                            _ if self.work.queue_view => continue,
+                            _ if self.tab == Tab::Queue => continue,
                             MouseEventKind::ScrollUp => self.browser.step(-3),
                             MouseEventKind::ScrollDown => self.browser.step(3),
                             MouseEventKind::Down(MouseButton::Left)

@@ -1,8 +1,9 @@
 mod storage;
 
 use crate::{
-    App,
+    App, Tab,
     browser::{size, visible},
+    remote::shares::Direction,
 };
 use ratatui::{
     Frame,
@@ -22,10 +23,10 @@ pub struct Hit {
 fn caption(s: &str) -> Span<'_> {
     Span::styled(s, Style::default().fg(ACCENT).add_modifier(Modifier::BOLD))
 }
-fn dim() -> Style {
+pub(crate) fn dim() -> Style {
     Style::default().add_modifier(Modifier::DIM)
 }
-fn focused() -> Style {
+pub(crate) fn focused() -> Style {
     Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
 }
 
@@ -43,30 +44,46 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Constraint::Length(1),
     ])
     .areas(area);
-    f.render_widget(
-        Line::from(vec![
-            caption(" FILEN "),
-            Span::styled(
-                " 1 Files ",
-                if app.work.queue_view {
-                    dim()
-                } else {
-                    focused()
-                },
-            ),
-            Span::styled(
-                " 2 Queue ",
-                if app.work.queue_view {
-                    focused()
-                } else {
-                    dim()
-                },
-            ),
+    let tab = |id, label| Span::styled(label, if app.tab == id { focused() } else { dim() });
+    let short = area.width < 76;
+    let compact = area.width < 40;
+    let mut tabs = vec![
+        caption(if compact { "" } else { " FILEN " }),
+        tab(Tab::Files, if compact { "1 Files" } else { " 1 Files " }),
+        tab(Tab::Queue, if compact { " 2 Q" } else { " 2 Queue " }),
+        tab(
+            Tab::Shares(Direction::Incoming),
+            if short {
+                " 3 In "
+            } else {
+                " 3 Shared with me "
+            },
+        ),
+        tab(
+            Tab::Shares(Direction::Outgoing),
+            if short {
+                " 4 Out "
+            } else {
+                " 4 Shared with others "
+            },
+        ),
+    ];
+    if !matches!(app.tab, Tab::Shares(_)) {
+        tabs.extend([
             Span::raw("  "),
             Span::styled(app.browser.breadcrumb(), dim()),
-        ]),
-        top,
-    );
+        ]);
+    }
+    f.render_widget(Line::from(tabs), top);
+    if let Tab::Shares(direction) = app.tab {
+        crate::shares::draw(f, app, direction, body, status, foot);
+        if let Some((title, text)) = app.dialog_text() {
+            popup(f, title, &text);
+        } else if app.help {
+            popup(f, " Shares help ", crate::shares::HELP);
+        }
+        return;
+    }
     let (files, side) = if area.width >= 88 {
         let [left, right] =
             Layout::horizontal([Constraint::Fill(2), Constraint::Fill(1)]).areas(body);
@@ -76,7 +93,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     } else {
         (body, Rect::default())
     };
-    if app.work.queue_view {
+    if app.tab == Tab::Queue {
         queue_view(f, app, body);
     } else {
         if files.width > 0 {
@@ -117,7 +134,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let [keys, details] =
         Layout::horizontal([Constraint::Fill(1), Constraint::Length(17)]).areas(foot);
     f.render_widget(
-        Paragraph::new(if app.work.queue_view {
+        Paragraph::new(if app.tab == Tab::Queue {
             " ↑↓ move  Enter resolve/expand  x cancel  Tab files  h help"
         } else if app.browser.selection.is_some() {
             " v/Space toggle  d download marked  Esc clear  h help"
@@ -128,7 +145,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         keys,
     );
     f.render_widget(
-        Paragraph::new(if app.work.queue_view {
+        Paragraph::new(if app.tab == Tab::Queue {
             "[Tab Files]"
         } else {
             "[i More details]"
@@ -152,7 +169,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 "r / V         Refresh list and storage / verify file or folder\n",
                 "s             Sort by name / most recent\n",
                 "f / F         Toggle favourite / filter this folder’s favourites\n",
-                "Tab, 1/2      Switch between Files and Queue\n",
+                "1/2 · Tab     Files / Queue\n",
+                "3/4           Shared with me / Shared with others (browse only)\n",
                 "Queue: Enter  Resolve conflict or expand job\n",
                 "Queue: Space  Expand job     x cancel/remove\n",
                 "q             Quit\n\nPress any key to return.",
@@ -306,7 +324,7 @@ fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
         );
     }
 }
-fn scroll(offset: usize, selected: usize, height: usize) -> usize {
+pub(crate) fn scroll(offset: usize, selected: usize, height: usize) -> usize {
     offset
         .min(selected)
         .max(selected.saturating_sub(height.saturating_sub(1)))

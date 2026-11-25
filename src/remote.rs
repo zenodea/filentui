@@ -1,4 +1,5 @@
-//! The SDK's decrypted objects hold keys. Only inert display metadata crosses this boundary.
+//! Keep SDK keys behind the adapter; the UI gets metadata and opaque shared-folder handles.
+pub mod shares;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use filen_sdk_rs::{
     ErrorKind,

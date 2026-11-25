@@ -19,17 +19,17 @@ fn entry(name: &str, is_dir: bool) -> Entry {
     }
 }
 
-fn app() -> (TempDir, App) {
+pub(super) fn app() -> (TempDir, App) {
     let home = tempfile::tempdir().unwrap();
     let app = App::new(offline::Remote::default(), home.path().into());
     (home, app)
 }
 
-fn press(app: &mut App, code: KeyCode) {
+pub(super) fn press(app: &mut App, code: KeyCode) {
     assert!(app.key(KeyEvent::from(code)));
 }
 
-fn screen(app: &mut App, width: u16) -> String {
+pub(super) fn screen(app: &mut App, width: u16) -> String {
     screen_at(app, width, 16)
 }
 

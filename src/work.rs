@@ -1,6 +1,6 @@
 //! Connect the browser's explicit user actions to background verification and transfers.
 use crate::{
-    App, Message,
+    App, Message, Tab,
     browser::{size, visible},
     preview::{self, KittyDisplay, PreviewImage, PreviewWorker},
     queue::{Id, Job, Queue},
@@ -44,7 +44,6 @@ pub struct Work {
     checks: Checks,
     listing_check: Option<JoinHandle<()>>,
     explicit_check: Option<JoinHandle<()>>,
-    pub queue_view: bool,
     pub qcursor: usize,
     pub qoffset: usize,
     pub pick: bool,
@@ -71,7 +70,6 @@ impl Work {
             checks,
             listing_check: None,
             explicit_check: None,
-            queue_view: false,
             qcursor: 0,
             qoffset: 0,
             pick: false,
@@ -244,7 +242,7 @@ impl App {
     pub fn queue_key(&mut self, k: KeyCode) {
         let id = self.work.queue.rows().get(self.work.qcursor).map(|r| r.id);
         match k {
-            KeyCode::Esc | KeyCode::Left => self.set_queue_view(false),
+            KeyCode::Esc | KeyCode::Left => self.switch_tab(Tab::Files),
             KeyCode::Down | KeyCode::Char('j') => self.qstep(1),
             KeyCode::Up | KeyCode::Char('k') => self.qstep(-1),
             KeyCode::PageDown => self.qstep(self.hit.rows.height.max(1) as isize),
@@ -399,8 +397,11 @@ impl App {
         result: Result<Status>,
         may_download: bool,
     ) {
+        if matches!(self.tab, Tab::Shares(_)) {
+            return;
+        }
         let current =
-            self.browser.selected().is_some_and(|x| x.id == e.id) && !self.work.queue_view;
+            self.browser.selected().is_some_and(|x| x.id == e.id) && self.tab == Tab::Files;
         if (!current && (may_download || intent == Intent::Preview)) || self.work.dialog.is_some() {
             return;
         }
@@ -429,7 +430,7 @@ impl App {
         let entry = self.browser.selected().filter(|e| {
             self.details
                 && !self.help
-                && !self.work.queue_view
+                && self.tab == Tab::Files
                 && self.work.dialog.is_none()
                 && self.work.kitty
                 && !e.is_dir

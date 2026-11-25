@@ -1,0 +1,119 @@
+use super::*;
+use crate::browser_tests::{app, press, screen};
+
+async fn listed(app: &mut App, dir: Direction) {
+    app.shares.get(dir).request.take().unwrap().await.unwrap();
+    app.messages();
+    assert!(app.shares.get(dir).error.is_none());
+}
+
+#[tokio::test]
+async fn browsing_uses_the_share_handle_and_preserves_each_tab() {
+    let (_home, mut app) = app();
+    let mut first = app.remote.root();
+    first.id = "personal1".into();
+    let mut second = first.clone();
+    second.id = "personal2".into();
+    second.name = "Personal folder".into();
+    first.name = "First folder".into();
+    app.browser
+        .install(crate::browser::prepare(vec![first, second]).unwrap());
+    press(&mut app, KeyCode::Down);
+    for (key, dir, peer) in [
+        ('3', Direction::Incoming, "owner2@example.test"),
+        ('4', Direction::Outgoing, "recipient2@example.test"),
+    ] {
+        press(&mut app, KeyCode::Char(key));
+        listed(&mut app, dir).await;
+        press(&mut app, KeyCode::Down);
+        for _ in 0..2 {
+            press(&mut app, KeyCode::Enter);
+            listed(&mut app, dir).await;
+        }
+        let view = screen(&mut app, 90);
+        assert!(
+            view.contains("/ Album / Archive /") && view.contains(peer) && view.contains("› Photo"),
+            "{view}"
+        );
+        press(&mut app, KeyCode::Enter);
+        assert!(screen(&mut app, 60).contains("File · 123 B"));
+        press(&mut app, KeyCode::Esc);
+        for code in ['u', 'd', 'v', 'p', 'o', 'x', 'R'] {
+            press(&mut app, KeyCode::Char(code));
+        }
+        assert!(app.work.dialog.is_none() && !app.work.pick && app.work.queue.rows().is_empty());
+        press(&mut app, KeyCode::Left);
+        listed(&mut app, dir).await;
+        press(&mut app, KeyCode::Backspace);
+        listed(&mut app, dir).await;
+        let view = app.shares.get(dir);
+        assert_eq!(view.rows[view.cursor].email, peer); // both album rows have the same UUID and name
+    }
+    press(&mut app, KeyCode::Char('1'));
+    assert_eq!(app.browser.selected().unwrap().id, "personal2");
+    press(&mut app, KeyCode::Tab);
+    assert!(app.tab == Tab::Queue);
+    press(&mut app, KeyCode::Tab);
+    assert!(app.tab == Tab::Files);
+    assert_eq!(
+        *app.remote.0.lock().unwrap(),
+        [
+            "incoming shares",
+            "share children",
+            "share children",
+            "share children",
+            "incoming shares",
+            "outgoing shares",
+            "share children",
+            "share children",
+            "share children",
+            "outgoing shares"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn late_replies_never_change_the_current_folder_or_other_tabs() {
+    let (_home, mut app) = app();
+    let d = Direction::Incoming;
+    press(&mut app, KeyCode::Char('3'));
+    listed(&mut app, d).await;
+    let root = app.shares.get(d).generation;
+    press(&mut app, KeyCode::Enter);
+    let child = app.shares.get(d).generation;
+    press(&mut app, KeyCode::Backspace);
+    listed(&mut app, d).await;
+    for old in [root, child] {
+        app.tx.send(Message::Shares(d, old, Ok(vec![]))).unwrap();
+    }
+    app.messages();
+    assert!(screen(&mut app, 90).contains("› Album/"));
+    let generation = app.shares.get(d).generation;
+    press(&mut app, KeyCode::Char('4'));
+    listed(&mut app, Direction::Outgoing).await;
+    app.tx
+        .send(Message::Shares(
+            d,
+            generation,
+            Err(anyhow::anyhow!("late error")),
+        ))
+        .unwrap();
+    app.messages();
+    assert!(app.shares.get(d).error.is_none());
+    let view = screen(&mut app, 90);
+    assert!(view.contains("Recipient") && !view.contains("late error"));
+    let current = app.shares.get(Direction::Outgoing).generation;
+    app.tx
+        .send(Message::Shares(
+            Direction::Outgoing,
+            current,
+            Err(anyhow::anyhow!("revoked")),
+        ))
+        .unwrap();
+    app.messages();
+    let view = screen(&mut app, 90);
+    assert!(view.contains("revoked") && !view.contains("Album/"));
+    press(&mut app, KeyCode::Char('r'));
+    listed(&mut app, Direction::Outgoing).await;
+    assert!(screen(&mut app, 90).contains("› Album/"));
+}

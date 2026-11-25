@@ -1,4 +1,6 @@
 //! Recording replacement for the binary's SDK boundary. Never opens a socket.
+#[path = "shares.rs"]
+pub mod shares;
 use anyhow::{Result, bail};
 use std::{
     path::Path,
