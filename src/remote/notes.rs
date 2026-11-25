@@ -2,7 +2,7 @@
 use super::{Remote, sdk_error};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use filen_sdk_rs::notes::Note as SdkNote;
-use std::cmp::Reverse;
+use std::{cmp::Reverse, collections::HashSet};
 
 #[derive(Clone)]
 pub struct Note {
@@ -12,6 +12,10 @@ pub struct Note {
     pub kind: String,
     /// Safe to offer the plain-text editor; the server still decides write permission.
     pub editable: bool,
+}
+
+fn active(note: &SdkNote) -> bool {
+    !note.trashed() && !note.archived()
 }
 
 fn kind(note: &SdkNote) -> String {
@@ -55,7 +59,7 @@ impl Remote {
     /// Most recently edited first, with the UUID as a stable tie-breaker. No body requests.
     pub async fn list_notes(&self) -> Result<Vec<Note>> {
         let mut notes = self.client.list_notes().await.map_err(sdk_error)?;
-        notes.retain(|n| !n.trashed() && !n.archived());
+        notes.retain(active);
         notes.sort_by_key(|n| (Reverse(n.edited()), *n.uuid()));
         Ok(notes.iter().map(row).collect())
     }
@@ -66,7 +70,7 @@ impl Remote {
             .get_note(id)
             .await
             .map_err(sdk_error)?
-            .filter(|n| !n.trashed() && !n.archived())
+            .filter(active)
             .context("Note no longer exists in active Filen notes")
     }
 
@@ -82,6 +86,26 @@ impl Remote {
     /// Returns the original stored body, including markup for structured read-only formats.
     pub async fn read_note(&self, id: &str) -> Result<String> {
         self.note_body(&mut self.active_note(id).await?).await
+    }
+
+    /// Visit each wanted active note's full body or its read error, one at a time.
+    /// Missing IDs are not visited. Only a failure to list metadata fails the whole batch.
+    pub async fn read_note_bodies(
+        &self,
+        wanted: &HashSet<String>,
+        mut visit: impl AsyncFnMut(String, Result<String>),
+    ) -> Result<()> {
+        if wanted.is_empty() {
+            return Ok(());
+        }
+        let notes = self.client.list_notes().await.map_err(sdk_error)?;
+        for mut note in notes.into_iter().filter(active) {
+            let id = note.uuid().to_string();
+            if wanted.contains(&id) {
+                visit(id, self.note_body(&mut note).await).await;
+            }
+        }
+        Ok(())
     }
 
     pub async fn create_note(&self, title: &str) -> Result<Note> {
