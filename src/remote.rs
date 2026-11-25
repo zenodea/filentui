@@ -1,4 +1,5 @@
 //! Keep SDK keys behind the adapter; the UI gets metadata and opaque shared-folder handles.
+pub mod notes;
 mod session;
 pub mod shares;
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -108,6 +109,8 @@ pub struct Remote {
     client: Arc<Client>,
     // The SDK shares its server lease across clones; it isn't an in-process mutex.
     writing: Arc<Mutex<()>>,
+    // Notes have their own lease, so an in-flight note save needn't serialize drive writes.
+    writing_notes: Arc<Mutex<()>>,
 }
 
 /// Total bytes for this file (not a delta). A progress notification isn't a commit.
@@ -194,6 +197,7 @@ pub async fn login() -> Result<Remote> {
     Ok(Remote {
         client: Arc::new(session),
         writing: Arc::default(),
+        writing_notes: Arc::default(),
     })
 }
 
