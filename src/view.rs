@@ -107,8 +107,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(
         Paragraph::new(if app.work.queue_view {
             " ↑↓ move  Enter resolve/expand  x cancel  Tab files  h help"
+        } else if app.browser.selection.is_some() {
+            " v/Space toggle  d download marked  Esc clear  h help"
         } else {
-            " ↑↓ move  d download  u upload  Tab queue  h help"
+            " ↑↓ move  v select  d download  u upload  s sort  h help"
         })
         .style(dim()),
         keys,
@@ -129,7 +131,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         popup(
             f,
             " Help ",
-            "↑/↓ or j/k   Move selection · PgUp/PgDn page\nEnter/→       Enter folder or inspect file\n←/Backspace   Parent folder\nd / u         Download selection / upload with Yazi\ni / p / o     More details / preview / open externally\nr / v         Refresh listing / verify selected tree\ns             Sort by name / newest modification first\n              No modification time (folders): creation, then server time\nTab or 1/2    Switch between Files and Queue\nQueue: Enter  Resolve conflict or expand job\nQueue: Space  Expand job     x cancel/remove\nq             Quit\n\nPress any key to return.",
+            "↑/↓ or j/k   Move cursor · PgUp/PgDn page\nEnter/→       Enter folder or inspect file\n←/Backspace   Parent folder\nv             Enter select mode; v/Space toggle, Esc clears\nd / u         Download cursor or marked set / upload with Yazi\ni / p / o     More details / preview / open externally\nr / V         Refresh listing / verify current file or tree\ns             Sort by name / most recent\nTab or 1/2    Switch between Files and Queue\nQueue: Enter  Resolve conflict or expand job\nQueue: Space  Expand job     x cancel/remove\nq             Quit\n\nPress any key to return.",
         );
     }
 }
@@ -172,11 +174,16 @@ fn queue_view(f: &mut Frame, app: &mut App, area: Rect) {
     f.render_widget(Paragraph::new(lines), inner);
 }
 fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
-    let block = Block::default().borders(Borders::ALL).title(format!(
-        " Files · {} · {} ",
+    let mut title = format!(
+        " Files · {} · {}",
         app.browser.rows().len(),
         if app.browser.recent { "Recent" } else { "Name" }
-    ));
+    );
+    if let Some(ids) = &app.browser.selection {
+        title.push_str(&format!(" · {} marked", ids.len()));
+    }
+    title.push(' ');
+    let block = Block::default().borders(Borders::ALL).title(title);
     let inner = block.inner(area);
     f.render_widget(block, area);
     if inner.height == 0 {
@@ -200,8 +207,13 @@ fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
         .take(rows_area.height as usize)
         .map(|(i, e)| {
             let name = format!(
-                "{}{}{}",
+                "{}{}{}{}",
                 if selected == i { "› " } else { "  " },
+                match &app.browser.selection {
+                    Some(ids) if ids.contains(&e.id) => "[*] ",
+                    Some(_) => "[ ] ",
+                    None => "",
+                },
                 visible(&e.name),
                 if e.is_dir { "/" } else { "" }
             );
@@ -341,7 +353,7 @@ fn details(f: &mut Frame, app: &mut App, area: Rect) {
         } else {
             let text = app.work.queue.detail(&e.id).unwrap_or_else(|| {
                 if e.is_dir {
-                    "v Verify entire folder".into()
+                    "V Verify entire folder".into()
                 } else {
                     "i More details   o Open".into()
                 }

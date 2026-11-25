@@ -10,7 +10,7 @@ use crate::{
 use anyhow::Result;
 use crossterm::event::KeyCode;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io,
     path::{Path, PathBuf},
 };
@@ -167,8 +167,44 @@ impl App {
         }
     }
     pub fn queue_selected(&mut self) {
-        if let Some(e) = self.browser.selected().cloned() {
-            self.enqueue_download(e, self.local_parent());
+        let parent = self.local_parent();
+        let Some(ids) = &self.browser.selection else {
+            if let Some(e) = self.browser.selected().cloned() {
+                self.enqueue_download(e, parent);
+            }
+            return;
+        };
+        if ids.is_empty() {
+            self.status = "Nothing marked · v/Space to mark".into();
+            return;
+        }
+        let (mut queued, mut existing) = (0, 0);
+        let mut problem = None;
+        let mut seen = HashSet::new();
+        for e in self.browser.rows() {
+            if !ids.contains(&e.id) || !seen.insert(&e.id) {
+                continue;
+            }
+            match Job::download(e.clone(), parent.clone()) {
+                Ok(job) => {
+                    if self.work.queue.enqueue(job).1 {
+                        queued += 1;
+                    } else {
+                        existing += 1;
+                    }
+                }
+                Err(err) => {
+                    problem = Some(format!(
+                        "{}: {}",
+                        visible(&e.name),
+                        visible(&err.to_string())
+                    ))
+                }
+            }
+        }
+        self.status = format!("Queued {queued} download(s) · {existing} already queued");
+        if let Some(problem) = problem {
+            self.status.push_str(&format!(" · {problem}"));
         }
     }
     pub fn work_tick(&mut self) -> bool {
@@ -208,7 +244,7 @@ impl App {
     pub fn queue_key(&mut self, k: KeyCode) {
         let id = self.work.queue.rows().get(self.work.qcursor).map(|r| r.id);
         match k {
-            KeyCode::Esc | KeyCode::Left => self.work.queue_view = false,
+            KeyCode::Esc | KeyCode::Left => self.set_queue_view(false),
             KeyCode::Down | KeyCode::Char('j') => self.qstep(1),
             KeyCode::Up | KeyCode::Char('k') => self.qstep(-1),
             KeyCode::PageDown => self.qstep(self.hit.rows.height.max(1) as isize),

@@ -130,6 +130,12 @@ impl App {
         }
         dirty | self.work_tick()
     }
+    fn set_queue_view(&mut self, queue_view: bool) {
+        if queue_view {
+            self.browser.selection = None;
+        }
+        self.work.queue_view = queue_view;
+    }
     fn key(&mut self, key: KeyEvent) -> bool {
         if key.kind == KeyEventKind::Release {
             return true;
@@ -146,14 +152,16 @@ impl App {
         }
         match key.code {
             KeyCode::Char('q') => return self.ask_quit(),
-            KeyCode::Tab | KeyCode::BackTab => self.work.queue_view = !self.work.queue_view,
-            KeyCode::Char('1') => self.work.queue_view = false,
-            KeyCode::Char('2') => self.work.queue_view = true,
+            KeyCode::Tab | KeyCode::BackTab => self.set_queue_view(!self.work.queue_view),
+            KeyCode::Char('1') => self.set_queue_view(false),
+            KeyCode::Char('2') => self.set_queue_view(true),
             KeyCode::Char('h' | '?') if self.work.queue_view => self.help = true,
             code if self.work.queue_view => self.queue_key(code),
             KeyCode::Char('u') => self.work.pick = true,
             KeyCode::Char('d') => self.queue_selected(),
-            KeyCode::Char('v') => self.verify_selected(),
+            KeyCode::Char('v') => self.browser.toggle_mark(),
+            KeyCode::Char(' ') if self.browser.selection.is_some() => self.browser.toggle_mark(),
+            KeyCode::Char('V') => self.verify_selected(),
             KeyCode::Char('o') => self.use_selected(work::Intent::Open),
             KeyCode::Char('p') => self.use_selected(work::Intent::Preview),
             KeyCode::Char('?') | KeyCode::Char('h') => self.help = true,
@@ -166,6 +174,7 @@ impl App {
             KeyCode::PageUp => self.browser.step(-(self.hit.rows.height.max(1) as isize)),
             KeyCode::Home | KeyCode::Char('g') => self.browser.step(isize::MIN),
             KeyCode::End | KeyCode::Char('G') => self.browser.step(isize::MAX),
+            KeyCode::Esc if self.browser.selection.is_some() => self.browser.selection = None,
             KeyCode::Esc if self.details => self.details = false,
             KeyCode::Esc | KeyCode::Backspace | KeyCode::Left => {
                 if self.browser.back() {
@@ -252,7 +261,7 @@ impl App {
                                 if self.work.queue_view
                                     && contains(self.hit.details, m.column, m.row) =>
                             {
-                                self.work.queue_view = false
+                                self.set_queue_view(false)
                             }
                             _ if self.work.queue_view => continue,
                             MouseEventKind::ScrollUp => self.browser.step(-3),

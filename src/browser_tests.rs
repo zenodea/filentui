@@ -155,6 +155,136 @@ async fn highlight_and_responsive_details_remain_local() {
 }
 
 #[tokio::test]
+async fn bulk_download_uses_display_order_not_mark_order_or_cursor() {
+    let (_home, mut app) = app();
+    let music = entry("music", false);
+    let alias = Entry {
+        name: "z-alias".into(),
+        ..music.clone()
+    };
+    app.browser.install(
+        prepare(vec![
+            entry("album", true),
+            music,
+            alias,
+            entry("notes", false),
+        ])
+        .unwrap(),
+    );
+    press(&mut app, KeyCode::Char('v')); // enter select mode without marking
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('v')); // music
+    press(&mut app, KeyCode::Char('k'));
+    press(&mut app, KeyCode::Char(' ')); // album
+    press(&mut app, KeyCode::End); // notes: not marked
+    press(&mut app, KeyCode::Char('d'));
+    assert!(app.status.contains("Queued 2"));
+    press(&mut app, KeyCode::Char('d'));
+    let rows = app.work.queue.rows();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.get(0).unwrap().text.contains("Download album"));
+    assert!(rows.get(1).unwrap().text.contains("Download music"));
+    assert!(app.status.contains("2 already queued"));
+}
+
+#[tokio::test]
+async fn toggling_or_clearing_marks_is_not_verification_or_navigation() {
+    let (_home, mut app) = app();
+    app.browser
+        .install(prepare(vec![entry("folder", true)]).unwrap());
+    press(&mut app, KeyCode::Enter);
+    app.browser
+        .install(prepare(vec![entry("one", false), entry("two", false)]).unwrap());
+    app.browser
+        .marks
+        .insert("id-one".into(), crate::work::MATCH);
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Char('d'));
+    assert!(app.work.queue.rows().is_empty());
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Char('j'));
+    let marked = screen(&mut app, 100);
+    assert!(
+        marked.contains("1 marked") && marked.contains("[*] one") && marked.contains("› [ ] two"),
+        "{marked}"
+    );
+    assert!(marked.contains(crate::work::MATCH) && marked.contains("Esc clear"));
+    press(&mut app, KeyCode::Char('V'));
+    assert_eq!(app.status, "Checking two…");
+    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Char('d')); // no marks, still in multi-select
+    assert!(app.work.queue.rows().is_empty());
+    press(&mut app, KeyCode::Char(' '));
+    assert!(screen(&mut app, 100).contains("1 marked"));
+    press(&mut app, KeyCode::Esc);
+    assert!(app.browser.selection.is_none());
+    assert_eq!(app.browser.folder().name, "folder");
+    assert_eq!(app.browser.marks.get("id-one"), Some(&crate::work::MATCH));
+    press(&mut app, KeyCode::Char('d'));
+    assert!(
+        app.work
+            .queue
+            .rows()
+            .get(0)
+            .unwrap()
+            .text
+            .contains("Download one")
+    );
+    app.work.stop_checks();
+}
+
+#[tokio::test]
+async fn refresh_keeps_surviving_ids_only_and_marks_never_cross_views() {
+    let (_home, mut app) = app();
+    let mut folder = entry("folder", true);
+    app.browser.install(
+        prepare(vec![
+            entry("gone", false),
+            folder.clone(),
+            entry("keep", false),
+        ])
+        .unwrap(),
+    );
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Char('r'));
+    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::Char(' ')); // marked while the listing was pending
+    folder.name = "renamed".into();
+    let mut replacement = entry("gone", false);
+    replacement.id = "new-revision".into();
+    app.tx
+        .send(Message::Listing(
+            app.browser.generation,
+            prepare(vec![entry("keep", false), replacement, folder]),
+        ))
+        .unwrap();
+    app.messages();
+    let files = screen(&mut app, 100);
+    assert!(
+        files.contains("1 marked")
+            && files.contains("› [*] renamed/")
+            && files.contains("[ ] gone"),
+        "{files}"
+    );
+    press(&mut app, KeyCode::Char('1')); // same tab
+    assert!(app.browser.selection.is_some());
+    press(&mut app, KeyCode::Char('2'));
+    press(&mut app, KeyCode::Tab);
+    assert!(app.browser.selection.is_none());
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Right);
+    assert!(app.browser.selection.is_none());
+    app.browser
+        .install(prepare(vec![entry("child", false)]).unwrap());
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Left);
+    assert!(app.browser.selection.is_none());
+}
+
+#[tokio::test]
 async fn explicit_download_marks_the_right_file_while_browsing() {
     let (home, mut app) = app();
     let mut file = entry("sample.txt", false);

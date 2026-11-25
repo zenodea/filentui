@@ -1,4 +1,7 @@
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+};
 
 use anyhow::{Result, ensure};
 use filen_tui::remote::Entry;
@@ -25,6 +28,8 @@ pub struct Browser {
     pub generation: u64,
     pub loading: bool,
     pub marks: HashMap<String, &'static str>,
+    // Some(empty) is still multi-select: d must not download an unmarked row.
+    pub selection: Option<HashSet<String>>,
 }
 
 impl Browser {
@@ -41,6 +46,7 @@ impl Browser {
             generation: 0,
             loading: true,
             marks: HashMap::new(),
+            selection: None,
         }
     }
 
@@ -62,6 +68,19 @@ impl Browser {
         self.remember();
         self.recent = !self.recent;
         self.restore_selection();
+    }
+    pub fn toggle_mark(&mut self) {
+        let id = self.selected().map(|entry| entry.id.clone());
+        let Some(ids) = &mut self.selection else {
+            self.selection = Some(HashSet::new());
+            return;
+        };
+        let Some(id) = id else {
+            return;
+        };
+        if !ids.remove(&id) {
+            ids.insert(id);
+        }
     }
     pub fn relative(&self) -> PathBuf {
         self.trail.iter().skip(1).map(|p| &p.folder.name).collect()
@@ -107,6 +126,7 @@ impl Browser {
         self.listing = Listing::default();
         self.table = TableState::default();
         self.marks.clear();
+        self.selection = None;
     }
     pub fn refresh(&mut self) -> u64 {
         self.remember();
@@ -117,6 +137,13 @@ impl Browser {
     pub fn install(&mut self, listing: Listing) {
         // The user can move while a refresh is running. Preserve that selection too.
         self.remember();
+        if let Some(ids) = &mut self.selection {
+            *ids = listing
+                .entries
+                .iter()
+                .filter_map(|e| ids.take(&e.id))
+                .collect();
+        }
         self.listing = listing;
         self.restore_selection();
         self.marks.clear();
@@ -149,7 +176,6 @@ impl Browser {
 
 // A remote name is data, never a path or a terminal control sequence.
 pub fn prepare(entries: Vec<Entry>) -> Result<Listing> {
-    use std::collections::HashSet;
     let mut names = HashSet::new();
     for e in &entries {
         ensure!(
