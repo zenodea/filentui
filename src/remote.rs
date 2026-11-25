@@ -88,6 +88,15 @@ impl Entry {
     }
 }
 
+/// Account-wide byte counts; Filen can report a zero (unknown) quota.
+#[derive(Clone, Copy, Debug)]
+pub struct Storage {
+    pub used: u64,
+    pub limit: u64,
+    pub versions: u64,
+    pub unfinished: u64,
+}
+
 #[derive(Clone)]
 pub struct Remote {
     client: Arc<Client>,
@@ -211,6 +220,16 @@ impl Remote {
         let dir = self.client.get_dir(id).await.map_err(sdk_error)?;
         ensure!(!dir.parent().is_trash(), "folder is in the trash");
         Ok(dir.into())
+    }
+
+    pub async fn storage(&self) -> Result<Storage> {
+        let info = self.client.get_user_info().await.map_err(sdk_error)?;
+        Ok(Storage {
+            used: info.storage_used,
+            limit: info.max_storage,
+            versions: info.versioned_storage,
+            unfinished: info.unfinished_storage,
+        })
     }
 
     pub async fn list(&self, folder: &Entry) -> Result<Vec<Entry>> {

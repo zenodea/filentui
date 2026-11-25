@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 // Some callers import this pure helper from the SDK adapter directly.
 #[allow(unused_imports)]
 pub use filen_tui::remote::name_key;
-pub use filen_tui::remote::{Collision, Entry, Progress};
+pub use filen_tui::remote::{Collision, Entry, Progress, Storage};
 
 pub const BODY: &[u8] = b"offline download\n";
 
@@ -23,6 +23,16 @@ pub async fn login() -> Result<Remote> {
 impl Remote {
     pub fn root(&self) -> Entry {
         super::entry("root", true)
+    }
+
+    pub async fn storage(&self) -> Result<Storage> {
+        self.0.lock().unwrap().push("storage");
+        Ok(Storage {
+            used: 3 << 30,
+            limit: 4 << 30,
+            versions: 1 << 30,
+            unfinished: 64,
+        })
     }
 
     // The test delivers replies itself, so it can deterministically reorder them.

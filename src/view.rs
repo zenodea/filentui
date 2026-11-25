@@ -1,3 +1,5 @@
+mod storage;
+
 use crate::{
     App,
     browser::{size, visible},
@@ -81,7 +83,15 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             file_list(f, app, files);
         }
         if side.width > 0 {
-            details(f, app, side);
+            let height = match (files.width > 0, side.height) {
+                (true, 16..) => 6, // capacity and both breakdown rows
+                (true, 12..) => 4,
+                _ => 1, // compact summary; keep room for details and preview
+            };
+            let [selected, quota] =
+                Layout::vertical([Constraint::Fill(1), Constraint::Length(height)]).areas(side);
+            details(f, app, selected);
+            storage::draw(f, &app.storage, quota);
         }
     }
     let status_text = if app.browser.loading {
@@ -131,7 +141,19 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         popup(
             f,
             " Help ",
-            "↑/↓ or j/k   Move cursor · PgUp/PgDn page\nEnter/→       Enter folder or inspect file\n←/Backspace   Parent folder\nv             Enter select mode; v/Space toggle, Esc clears\nd / u         Download cursor or marked set / upload with Yazi\ni / p / o     More details / preview / open externally\nr / V         Refresh listing / verify current file or tree\ns             Sort by name / most recent\nTab or 1/2    Switch between Files and Queue\nQueue: Enter  Resolve conflict or expand job\nQueue: Space  Expand job     x cancel/remove\nq             Quit\n\nPress any key to return.",
+            concat!(
+                "↑↓ or j/k     Move cursor · PgUp/PgDn page\n",
+                "Enter / ←     Inspect or enter / parent folder\n",
+                "v             Enter select mode; v/Space mark, Esc clears\n",
+                "d / u         Download cursor or marked set / upload with Yazi\n",
+                "i / p / o     More details / preview / open externally\n",
+                "r / V         Refresh list and storage / verify file or folder\n",
+                "s             Sort by name / most recent\n",
+                "Tab, 1/2      Switch between Files and Queue\n",
+                "Queue: Enter  Resolve conflict or expand job\n",
+                "Queue: Space  Expand job     x cancel/remove\n",
+                "q             Quit\n\nPress any key to return.",
+            ),
         );
     }
 }

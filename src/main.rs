@@ -28,7 +28,14 @@ use tokio::{
 
 const HELP: &str = "filentui — browse your Filen drive\n\nUsage: filentui\n       filentui --help | --version\n\nSign in interactively. No password or token is accepted on the command line.\nDownloads go to ~/Filen/ and preserve the remote folder structure.";
 
+enum StorageState {
+    Loading,
+    Unavailable,
+    Ready(remote::Storage),
+}
+
 enum Message {
+    Storage(Result<remote::Storage>),
     Listing(u64, Result<browser::Listing>),
     Checked(u64, String, Result<transfer::Status>, bool),
     Inspected(u64, Entry, Result<transfer::Status>),
@@ -46,6 +53,7 @@ struct App {
     tx: UnboundedSender<Message>,
     rx: UnboundedReceiver<Message>,
     listing: Option<JoinHandle<()>>,
+    storage: StorageState,
     details: bool,
     help: bool,
     status: String,
@@ -62,10 +70,22 @@ impl App {
             tx,
             rx,
             listing: None,
+            storage: StorageState::Unavailable,
             details: false,
             help: false,
             status: String::new(),
             hit: Default::default(),
+        }
+    }
+    // Storage is account-wide: only startup and an explicit refresh request it.
+    fn refresh(&mut self) {
+        self.list();
+        if !matches!(self.storage, StorageState::Loading) {
+            self.storage = StorageState::Loading;
+            let (remote, tx) = (self.remote.clone(), self.tx.clone());
+            tokio::spawn(async move {
+                let _ = tx.send(Message::Storage(remote.storage().await));
+            });
         }
     }
     fn list(&mut self) {
@@ -91,6 +111,12 @@ impl App {
                 break;
             };
             match msg {
+                Message::Storage(result) => {
+                    self.storage = match result {
+                        Ok(storage) => StorageState::Ready(storage),
+                        Err(_) => StorageState::Unavailable,
+                    };
+                }
                 Message::Listing(g, result) if g == self.browser.generation => {
                     self.browser.loading = false;
                     match result {
@@ -166,7 +192,7 @@ impl App {
             KeyCode::Char('p') => self.use_selected(work::Intent::Preview),
             KeyCode::Char('?') | KeyCode::Char('h') => self.help = true,
             KeyCode::Char('i') => self.details = !self.details,
-            KeyCode::Char('r') => self.list(),
+            KeyCode::Char('r') => self.refresh(),
             KeyCode::Char('s') => self.browser.toggle_sort(),
             KeyCode::Up | KeyCode::Char('k') => self.browser.step(-1),
             KeyCode::Down | KeyCode::Char('j') => self.browser.step(1),
@@ -196,7 +222,7 @@ impl App {
     }
     fn run(&mut self) -> Result<()> {
         let mut session = Session::enter()?;
-        self.list();
+        self.refresh();
         let mut dirty = true;
         loop {
             if self.work.pick {

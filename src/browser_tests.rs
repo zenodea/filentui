@@ -1,7 +1,7 @@
 #[path = "../tests/support/offline.rs"]
 pub(super) mod offline;
 
-use crate::{App, Message, browser::prepare, view};
+use crate::{App, Message, StorageState, browser::prepare, view};
 use crossterm::event::{KeyCode, KeyEvent};
 use filen_tui::remote::Entry;
 use ratatui::{Terminal, backend::TestBackend};
@@ -29,7 +29,11 @@ fn press(app: &mut App, code: KeyCode) {
 }
 
 fn screen(app: &mut App, width: u16) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(width, 16)).unwrap();
+    screen_at(app, width, 16)
+}
+
+fn screen_at(app: &mut App, width: u16, height: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal.draw(|frame| view::draw(frame, app)).unwrap();
     terminal
         .backend()
@@ -282,6 +286,97 @@ async fn refresh_keeps_surviving_ids_only_and_marks_never_cross_views() {
     press(&mut app, KeyCode::Char('v'));
     press(&mut app, KeyCode::Left);
     assert!(app.browser.selection.is_none());
+}
+
+#[tokio::test]
+async fn storage_is_account_wide_and_refreshes_independently_of_listing() {
+    let (_home, mut app) = app();
+    app.browser
+        .install(prepare(vec![entry("folder", true)]).unwrap());
+    app.refresh();
+    press(&mut app, KeyCode::Char('r')); // coalesce while storage is loading
+    assert!(screen(&mut app, 90).contains("Loading…"));
+    for expected_calls in 1..=2 {
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while matches!(app.storage, StorageState::Loading) {
+                tokio::task::yield_now().await;
+                app.messages();
+            }
+        })
+        .await
+        .unwrap();
+        let wide = screen_at(&mut app, 100, 24);
+        assert!(wide.find(" Selected ").unwrap() < wide.find(" Storage ").unwrap());
+        for label in [
+            "3.0 GiB / 4.0 GiB",
+            "Capacity",
+            "75%",
+            "Versions",
+            "1.0 GiB",
+            "Unfinished",
+            "64 B",
+        ] {
+            assert!(wide.contains(label), "{wide}");
+        }
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Backspace);
+        tokio::task::yield_now().await;
+        assert_eq!(
+            app.remote
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|&&s| s == "storage")
+                .count(),
+            expected_calls
+        );
+        if expected_calls == 1 {
+            press(&mut app, KeyCode::Char('r'));
+        }
+    }
+}
+
+#[tokio::test]
+async fn storage_handles_empty_unknown_full_and_small_screens() {
+    let (_home, mut app) = app();
+    app.browser.install(prepare(vec![]).unwrap());
+    let mut storage = offline::Storage {
+        used: 0,
+        limit: 100,
+        versions: 0,
+        unfinished: 0,
+    };
+    app.storage = StorageState::Ready(storage);
+    let empty = screen(&mut app, 90);
+    assert!(
+        empty.contains("Empty folder") && empty.contains("0 B / 100 B") && empty.contains("0%")
+    );
+    storage.used = 125;
+    app.storage = StorageState::Ready(storage);
+    let over = screen(&mut app, 90);
+    assert!(
+        over.contains("Over quota") && over.contains("125%") && over.contains('━'),
+        "{over}"
+    );
+    storage.limit = 0;
+    app.storage = StorageState::Ready(storage);
+    let unknown = screen_at(&mut app, 90, 24);
+    assert!(unknown.contains("125 B used · limit unknown") && !unknown.contains('%'));
+    assert!(!screen(&mut app, 50).contains("Storage"));
+    press(&mut app, KeyCode::Char('i'));
+    assert!(screen(&mut app, 50).contains("Storage: 125 B used · limit unknown"));
+    app.tx
+        .send(Message::Storage(Err(anyhow::anyhow!("private error"))))
+        .unwrap();
+    app.messages();
+    let small = screen_at(&mut app, 25, 7);
+    assert!(
+        small.contains("Storage: Unavailable") && !small.contains("private error"),
+        "{small}"
+    );
+    assert!(screen_at(&mut app, 24, 6).contains("Enlarge terminal"));
 }
 
 #[tokio::test]
