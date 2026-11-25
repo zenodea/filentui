@@ -315,6 +315,42 @@ async fn bulk_download_uses_display_order_not_mark_order_or_cursor() {
 }
 
 #[tokio::test]
+async fn bulk_download_after_sort_and_filter_never_queues_a_hidden_row() {
+    let (_home, mut app) = app();
+    let entries = [("a", 1, true), ("b", 2, false), ("c", 3, true)]
+        .into_iter()
+        .map(|(name, recent_ms, favourite)| Entry {
+            recent_ms,
+            favourite,
+            ..entry(name, false)
+        })
+        .collect();
+    app.browser.install(prepare(entries).unwrap());
+    for code in [
+        KeyCode::Char('v'),
+        KeyCode::Char('v'),
+        KeyCode::Down,
+        KeyCode::Char(' '),
+        KeyCode::Down,
+        KeyCode::Char('v'),
+        KeyCode::Char('F'),
+        KeyCode::Char('s'),
+    ] {
+        press(&mut app, code);
+    }
+    let rendered = screen(&mut app, 100);
+    assert!(
+        rendered.contains("2 marked") && rendered.contains("Recent"),
+        "{rendered}"
+    );
+    press(&mut app, KeyCode::Char('d'));
+    let queued = app.work.queue.rows();
+    assert_eq!(queued.len(), 2);
+    assert!(queued.get(0).unwrap().text.contains("Download c"));
+    assert!(queued.get(1).unwrap().text.contains("Download a"));
+}
+
+#[tokio::test]
 async fn toggling_or_clearing_marks_is_not_verification_or_navigation() {
     let (_home, mut app) = app();
     app.browser
