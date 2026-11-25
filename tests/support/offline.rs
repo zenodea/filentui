@@ -6,6 +6,9 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
+// Some callers import this pure helper from the SDK adapter directly.
+#[allow(unused_imports)]
+pub use filen_tui::remote::name_key;
 pub use filen_tui::remote::{Collision, Entry, Progress};
 
 pub const BODY: &[u8] = b"offline download\n";
