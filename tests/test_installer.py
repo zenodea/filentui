@@ -1,0 +1,171 @@
+"""Run with python3 tests/test_installer.py. No network, keyring, compiler or sudo."""
+
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+
+SCRIPT = Path(__file__).resolve().parents[1] / 'install.sh'
+PIN = 'nightly-2099-01-23'  # Different from the real pin: catch hard-coded versions.
+
+
+class InstallerTest(unittest.TestCase):
+    def stub(self, path, body):
+        path.write_text('#!/bin/sh\nset -eu\n' + body + '\n')
+        path.chmod(0o755)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.home = self.root / 'temp home'
+        self.checkout = self.root / 'temp checkout'
+        self.tools = self.root / 'tools'
+        for path in (self.home, self.checkout, self.tools):
+            path.mkdir()
+        self.binary = self.home / '.local/bin/filentui'
+        self.script = self.checkout / 'install.sh'
+        shutil.copy2(SCRIPT, self.script)
+        for filename in ('Cargo.lock', 'Cargo.toml'):
+            (self.checkout / filename).touch()
+        (self.checkout / 'rust-toolchain.toml').write_text(f'[toolchain]\nchannel = "{PIN}"\n')
+        for name in 'bash sh uname dirname awk mkdir mktemp rm mv grep chmod cp'.split():
+            (self.tools / name).symlink_to(shutil.which(name))
+        for name in ('git', 'ar'):
+            self.stub(self.tools / name, 'exit 99')  # Availability checks only.
+        self.stub(self.tools / 'cc', 'while read -r line; do :; done')
+        self.log = self.root / 'calls'
+        self.log.touch()
+        self.rustup = self.root / 'fake-rustup'
+        self.stub(self.rustup, '''
+            echo "rustup $*" >> "$LOG"
+            case "$*" in
+                "toolchain install $PIN --profile minimal --no-self-update") exit 0 ;;
+                "run $PIN cargo "*) shift 2; exec "$@" ;;
+                *) exit 98 ;;
+            esac''')
+        (self.tools / 'rustup').symlink_to(self.rustup)
+        self.stub(self.tools / 'cargo', '''
+            [ "$PWD" = "$CHECKOUT" ]
+            echo "cargo $*" >> "$LOG"
+            [ "$#" = 10 ] && [ "$9" = '--root' ] || exit 97
+            root=${10}
+            [ "$*" = "install --locked --profile release --path . --bin filentui --root $root" ]
+            mkdir -p "$root/bin"
+            printf '#!/bin/sh\\nexit 0\\n' > "$root/bin/filentui"
+            chmod 755 "$root/bin/filentui"
+            [ "${FAIL_BUILD:-0}" = 0 ]''')
+        self.stub(self.tools / 'sudo', 'echo "sudo $*" >> "$LOG"; exec "$@"')
+        self.env = dict(HOME=str(self.home), PATH=str(self.tools), SHELL='/bin/bash',
+                        LOG=str(self.log), CHECKOUT=str(self.checkout), PIN=PIN,
+                        TMPDIR=str(self.root), RUSTUP_TOOLCHAIN='stable')
+
+    def install(self, *args, ok=True, **env):
+        result = subprocess.run([self.script, *args], cwd=self.root,
+                                env={**self.env, **env}, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                timeout=10)
+        self.assertEqual(result.returncode == 0, ok, result.stdout)
+        self.assertFalse(list(self.binary.parent.glob('.filentui-install.*')))
+        return result.stdout
+
+    def test_install_rerun_bash_and_safe_replacement(self):
+        profile = self.home / '.bash_profile'
+        profile.write_text('# existing text without newline')
+        self.binary.parent.mkdir(parents=True)
+        other = self.home / 'unrelated'
+        other.write_text('keep me')
+        self.binary.symlink_to(other)
+        first = self.install()
+        self.assertTrue(os.access(self.binary, os.X_OK))
+        self.assertFalse(self.binary.is_symlink())
+        self.assertEqual(other.read_text(), 'keep me')
+        self.assertIn('secret-tool', first)
+        self.assertIn('unlocked Secret Service', first)
+        line = first.split('For this terminal, run:\n  ')[1].splitlines()[0]
+        self.install()
+        self.assertEqual(profile.read_text(), '# existing text without newline\n' + line + '\n')
+        self.assertFalse((self.home / '.profile').exists())
+        bashrc = self.home / '.bashrc'
+        self.assertEqual(bashrc.read_text().count(line), 1)
+        path = subprocess.check_output(['bash', '-c', '. "$HOME/.bashrc"; . "$HOME/.bash_profile"; echo "$PATH"'],
+                                       env=self.env, text=True).strip()
+        self.assertEqual(path, f'{self.binary.parent}:{self.tools}')
+        self.assertNotIn('sudo', self.log.read_text())
+
+    def test_zsh_and_fish_profiles(self):
+        for shell, env_name, filename in [('zsh', 'ZDOTDIR', '.zshrc'),
+                                         ('fish', 'XDG_CONFIG_HOME', 'fish/conf.d/filentui-path.fish')]:
+            with self.subTest(shell=shell):
+                config = self.home / ('custom ' + shell)
+                env = {'SHELL': '/bin/' + shell, env_name: str(config)}
+                first = self.install(**env)
+                line = first.split('For this terminal, run:\n  ')[1].splitlines()[0]
+                self.install(**env)
+                self.assertEqual((config / filename).read_text().strip(), line)
+                self.assertFalse((self.home / '.bashrc').exists())
+                if exe := shutil.which(shell):
+                    opts = ['-dfc'] if shell == 'zsh' else ['--no-config', '-c']
+                    check_path = 'echo "$PATH"' if shell == 'zsh' else 'string join : $PATH'
+                    output = subprocess.check_output([exe, *opts, line + '; ' + line + '; ' + check_path],
+                                                     env={**self.env, **env}, text=True).strip()
+                    self.assertEqual(output, f'{self.binary.parent}:{self.tools}')
+
+    def test_build_failure_does_not_change_install_or_profiles(self):
+        self.binary.parent.mkdir(parents=True)
+        self.binary.write_bytes(b'previous version')
+        self.install(ok=False, FAIL_BUILD='1')
+        self.assertEqual(self.binary.read_bytes(), b'previous version')
+        self.assertFalse((self.home / '.bashrc').exists())
+
+    def test_official_bootstrap_requires_consent_and_complete_download(self):
+        (self.tools / 'rustup').unlink()
+        bootstrap = self.root / 'mock-bootstrap'
+        self.stub(bootstrap, '''
+            [ "$*" = '-y --no-modify-path --profile minimal --default-toolchain none' ]
+            [ "$RUSTUP_UPDATE_ROOT" = https://static.rust-lang.org/rustup ]
+            [ "$RUSTUP_DIST_SERVER" = https://static.rust-lang.org ]
+            echo bootstrap >> "$LOG"
+            mkdir -p "$CARGO_HOME/bin"; cp "$FAKE_RUSTUP" "$CARGO_HOME/bin/rustup"''')
+        self.stub(self.tools / 'curl', '''
+            echo curl >> "$LOG"
+            [ "$#" = 8 ] && [ "$1 $2 $3 $4 $5 $6 $8" = '-q --proto =https --tlsv1.2 -fsS -o https://sh.rustup.rs' ] || exit 96
+            cp "$BOOTSTRAP" "$7"
+            [ "${FAIL_DOWNLOAD:-0}" = 0 ]''')
+        env = dict(CARGO_HOME=str(self.home / 'custom cargo'), BOOTSTRAP=str(bootstrap),
+                   FAKE_RUSTUP=str(self.rustup), RUSTUP_DIST_SERVER='https://invalid.example')
+        self.assertIn('--install-rustup', self.install(ok=False, **env))
+        self.assertEqual(self.log.read_text(), '')
+        self.install('--install-rustup', ok=False, FAIL_DOWNLOAD='1', **env)
+        self.assertEqual(self.log.read_text(), 'curl\n')
+        self.install('--install-rustup', '--no-modify-path', **env)
+        self.install('--no-modify-path', **env)  # Reuse rustup even off PATH.
+        self.assertEqual(self.log.read_text().count('bootstrap'), 1)
+        self.assertFalse((self.home / '.bashrc').exists())
+        self.assertFalse((self.home / '.profile').exists())
+
+    def test_only_consented_package_managers_run(self):
+        good_cc = self.root / 'working-cc'
+        shutil.copy2(self.tools / 'cc', good_cc)
+        for manager, packages in [('pacman', '-S --needed --noconfirm base-devel git'),
+                                  ('apt-get', 'install -y build-essential git'),
+                                  ('dnf', 'install -y gcc glibc-devel git')]:
+            with self.subTest(manager=manager):
+                (self.tools / 'git').unlink()
+                self.stub(self.tools / 'cc', 'exit 1')  # Compiler present but unusable.
+                pm = self.tools / manager
+                self.stub(pm, ': > "$PATH/git"; chmod +x "$PATH/git"; cp "$TMPDIR/working-cc" "$PATH/cc"')
+                self.log.write_text('')
+                command = f'sudo {manager} {packages}'
+                self.assertIn(command, self.install(ok=False))
+                self.assertEqual(self.log.read_text(), '')
+                self.install('--install-deps', '--no-modify-path')
+                self.assertEqual(self.log.read_text().splitlines()[0], command)
+                pm.unlink()
+
+
+if __name__ == '__main__':
+    unittest.main()
