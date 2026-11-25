@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     browser::size,
-    view::{dim, focused, panel, popup, scroll, shortcuts},
+    view::{dim, file_icon, focused, panel, popup, scroll, shortcuts},
 };
 use ratatui::{
     Frame,
@@ -59,8 +59,9 @@ pub fn draw(
                 Item::Folder(_) => ("/", String::new()),
                 Item::File(n) => ("", size(n)),
             };
+            let icon = file_icon(&row.name, matches!(row.item, Item::Folder(_)));
             let row = TableRow::new([
-                format!("{prefix}{}{suffix}", visible(&row.name)),
+                format!("{prefix}{icon}{}{suffix}", visible(&row.name)),
                 visible(&row.email),
                 bytes,
             ]);

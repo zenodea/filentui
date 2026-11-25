@@ -24,6 +24,8 @@ Sign in **in the terminal** with your Filen email, password, and two-factor code
 
 The deadline is fixed when you choose it. Opening the app does not extend it: the first launch at or after expiry requires sign-in again. To forget the session on this machine sooner, run `filentui --forget-login`. This does not revoke sessions on Filen or affect the separate Filen CLI.
 
+The Files and Shared lists show folder and file-type icons. Select a **Nerd Font Mono** in your terminal for those glyphs. Filenames and the trailing `/` on folders remain readable without it.
+
 Optional tools, only needed for their respective actions:
 
 - `/usr/bin/secret-tool` (libsecret) and an unlocked desktop Secret Service such as GNOME Keyring — save and restore a remembered login.

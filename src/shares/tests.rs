@@ -32,7 +32,9 @@ async fn browsing_uses_the_share_handle_and_preserves_each_tab() {
         }
         let view = screen(&mut app, 90);
         assert!(
-            view.contains("/ Album / Archive /") && view.contains(peer) && view.contains("› Photo"),
+            view.contains("/ Album / Archive /")
+                && view.contains(peer)
+                && view.contains("› \u{f15b} Photo"),
             "{view}"
         );
         press(&mut app, KeyCode::Enter);
@@ -163,7 +165,7 @@ async fn late_replies_never_change_the_current_folder_or_other_tabs() {
         app.tx.send(Message::Shares(d, old, Ok(vec![]))).unwrap();
     }
     app.messages();
-    assert!(screen(&mut app, 90).contains("› Album/"));
+    assert!(screen(&mut app, 90).contains("› \u{f07b} Album/"));
     let generation = app.shares.get(d).generation;
     press(&mut app, KeyCode::Char('4'));
     listed(&mut app, Direction::Outgoing).await;
@@ -191,5 +193,5 @@ async fn late_replies_never_change_the_current_folder_or_other_tabs() {
     assert!(view.contains("revoked") && !view.contains("Album/"));
     press(&mut app, KeyCode::Char('r'));
     listed(&mut app, Direction::Outgoing).await;
-    assert!(screen(&mut app, 90).contains("› Album/"));
+    assert!(screen(&mut app, 90).contains("› \u{f07b} Album/"));
 }

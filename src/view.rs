@@ -409,6 +409,31 @@ fn focus_panel<'a>(title: impl Into<Line<'a>>, area: Rect, active: bool) -> Bloc
         block
     }
 }
+/// Nerd Font icons are display-only; transfers and sorting always use the original name.
+pub(crate) fn file_icon(name: &str, folder: bool) -> &'static str {
+    if folder {
+        return "\u{f07b} ";
+    }
+    let ext = std::path::Path::new(name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    match ext.to_ascii_lowercase().as_str() {
+        "pdf" => "\u{f1c1} ",
+        "doc" | "docx" | "odt" | "rtf" => "\u{f1c2} ",
+        "csv" | "xls" | "xlsx" | "ods" | "tsv" => "\u{f1c3} ",
+        "ppt" | "pptx" | "odp" => "\u{f1c4} ",
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "tif" | "tiff" | "avif"
+        | "heic" => "\u{f1c5} ",
+        "zip" | "7z" | "rar" | "tar" | "gz" | "bz2" | "xz" | "zst" => "\u{f1c6} ",
+        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "opus" => "\u{f1c7} ",
+        "mp4" | "mov" | "webm" | "mkv" | "avi" | "m4v" => "\u{f1c8} ",
+        "rs" | "py" | "js" | "jsx" | "ts" | "tsx" | "go" | "sh" | "c" | "h" | "cpp" | "java"
+        | "html" | "css" | "json" | "toml" | "yaml" | "yml" => "\u{f1c9} ",
+        "md" | "txt" | "log" => "\u{f0f6} ",
+        _ => "\u{f15b} ",
+    }
+}
 fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
     app.hit.files = area;
     let active = !app.downloads_focus;
@@ -470,6 +495,7 @@ fn file_list(f: &mut Frame, app: &mut App, area: Rect) {
                         .remove_modifier(Modifier::REVERSED),
                 ));
             }
+            name.push_span(file_icon(&e.name, e.is_dir));
             name.push_span(visible(&e.name));
             if e.is_dir {
                 name.push_span("/");

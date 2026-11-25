@@ -97,7 +97,7 @@ async fn back_restores_a_large_folder_and_ignores_a_late_child_listing() {
         .collect();
     app.browser.install(prepare(parent.clone()).unwrap());
     press(&mut app, KeyCode::End);
-    assert!(screen(&mut app, 80).contains("› folder-09999/"));
+    assert!(screen(&mut app, 80).contains("› \u{f07b} folder-09999/"));
     let offset = app.browser.table.offset();
     assert!(offset > 0);
     press(&mut app, KeyCode::Enter);
@@ -120,10 +120,27 @@ async fn back_restores_a_large_folder_and_ignores_a_late_child_listing() {
     app.messages();
     let restored = screen(&mut app, 80);
     assert_eq!(app.browser.folder().name, "root");
-    assert!(restored.contains("› folder-09999/"), "{restored}");
+    assert!(restored.contains("› \u{f07b} folder-09999/"), "{restored}");
     assert_eq!(app.browser.table.offset(), offset);
     assert!(!app.browser.loading);
     app.work.stop_checks();
+}
+
+#[tokio::test]
+async fn icons_precede_the_filename_even_in_the_narrow_browser() {
+    let (_home, mut app) = app();
+    app.browser.install(
+        prepare(vec![
+            entry("a.PDF", false),
+            entry("b.png", false),
+            entry("c.zip", true),
+        ])
+        .unwrap(),
+    );
+    let shown = screen(&mut app, 25);
+    for name in ["\u{f1c1} a.PDF", "\u{f1c5} b.png", "\u{f07b} c.zip/"] {
+        assert!(shown.contains(name), "{shown}");
+    }
 }
 
 #[tokio::test]
@@ -218,7 +235,7 @@ async fn favourites_use_the_acknowledged_value_and_preserve_the_highlight() {
     finish_favourite(&mut app, ack, Ok(true)).await;
     assert_eq!(*app.remote.0.lock().unwrap(), ["favourite"]);
     assert_eq!(app.browser.selected().unwrap().id, "id-folder");
-    assert!(screen(&mut app, 80).contains("♥ file"));
+    assert!(screen(&mut app, 80).contains("♥ \u{f15b} file"));
 
     press(&mut app, KeyCode::Char('F'));
     let (id, _, value, ack) = request_favourite(&mut app).await;
@@ -411,7 +428,9 @@ async fn toggling_or_clearing_marks_is_not_verification_or_navigation() {
     press(&mut app, KeyCode::Char('j'));
     let marked = screen(&mut app, 100);
     assert!(
-        marked.contains("1 marked") && marked.contains("[*] one") && marked.contains("› [ ] two"),
+        marked.contains("1 marked")
+            && marked.contains("[*] \u{f15b} one")
+            && marked.contains("› [ ] \u{f15b} two"),
         "{marked}"
     );
     assert!(marked.contains(crate::work::MATCH) && marked.contains("Esc clear"));
@@ -463,8 +482,8 @@ async fn refresh_keeps_surviving_ids_only_and_marks_never_cross_views() {
     let files = screen(&mut app, 100);
     assert!(
         files.contains("1 marked")
-            && files.contains("› [*] renamed/")
-            && files.contains("[ ] gone"),
+            && files.contains("› [*] \u{f07b} renamed/")
+            && files.contains("[ ] \u{f15b} gone"),
         "{files}"
     );
     press(&mut app, KeyCode::Char('1')); // same tab
