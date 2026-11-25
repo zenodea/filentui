@@ -1,5 +1,5 @@
 use super::*;
-use std::{cell::Cell, os::unix::fs::PermissionsExt};
+use std::{cell::Cell, os::unix::fs::symlink};
 use tempfile::TempDir;
 
 // Fake process + synthetic SDK fields only. Every mutable path, including the child's HOME,
@@ -13,7 +13,7 @@ impl Desktop {
         let home = tempfile::tempdir().unwrap();
         let program = home.path().join("mock-secret-tool");
         fs::write(
-            &program,
+            program.with_extension("sh"),
             r#"#!/bin/sh
 set -eu
 cd "$HOME"
@@ -38,7 +38,11 @@ esac
 "#,
         )
         .unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        symlink(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/run-fixture.sh"),
+            &program,
+        )
+        .unwrap();
         let ring = Keyring {
             program,
             home: home.path().into(),

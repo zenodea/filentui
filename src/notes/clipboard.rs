@@ -118,12 +118,18 @@ fn send(child: &mut Child, mut body: &[u8], deadline: Instant) -> io::Result<Exi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, os::unix::fs::PermissionsExt};
+    use std::{fs, os::unix::fs::symlink};
 
     fn fake(dir: &Path, name: &str, script: &str) {
         let path = dir.join(name);
-        fs::write(&path, format!("#!/bin/sh\nset -eu\n{script}\n")).unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(path.with_extension("sh"), script).unwrap();
+        if !path.is_symlink() {
+            symlink(
+                concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/run-fixture.sh"),
+                path,
+            )
+            .unwrap();
+        }
     }
 
     // Capture only fake data. The /proc checks verify both output streams are discarded.
