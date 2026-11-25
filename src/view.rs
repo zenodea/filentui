@@ -266,6 +266,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             " Help ",
             concat!(
                 "↑↓ or j/k     Move cursor · PgUp/PgDn page\n",
+                "Ctrl+U/D      Half a screen up/down in any list\n",
                 "Enter / ←     Inspect or enter / parent folder\n",
                 "v             Enter select mode; v/Space mark, Esc clears\n",
                 "d / u         Download cursor or marked set / upload with Yazi\n",

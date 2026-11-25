@@ -36,6 +36,7 @@ Optional tools, only needed for their respective actions:
 | Key | Files view |
 | --- | --- |
 | `↑` / `↓` or `k` / `j` | Move; `PgUp` / `PgDn` page, `g` / `G` jump to the ends |
+| `Ctrl+U` / `Ctrl+D` | Jump half a screen up / down in Files, Downloads, or either Shared tab; keeps marked rows unchanged |
 | `Enter` / `→` | Enter a folder or inspect a file |
 | `←` / `Backspace` | Return to the parent, restoring the selected row |
 | `v`, then `v` / `Space` | Enter select mode, then mark or unmark rows. Move with the normal navigation keys; `Esc` clears all marks. |

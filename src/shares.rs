@@ -129,7 +129,10 @@ impl Browser {
             }
         }
     }
-    fn step(&mut self, n: isize) {
+    pub(super) fn step(&mut self, n: isize) {
+        if self.details {
+            return;
+        }
         self.cursor = self
             .cursor
             .saturating_add_signed(n)

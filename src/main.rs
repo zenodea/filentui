@@ -224,6 +224,27 @@ impl App {
         if key.kind == KeyEventKind::Release {
             return true;
         }
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            && let KeyCode::Char(c @ ('u' | 'd' | 'U' | 'D')) = key.code
+        {
+            // Consume the chord before plain u/d can open Yazi, enqueue, or edit a dialog.
+            if self.help {
+                self.help = false;
+            } else if self.work.dialog.is_none() {
+                let half = (self.hit.rows.height / 2).max(1) as isize;
+                let delta = if c.eq_ignore_ascii_case(&'u') {
+                    -half
+                } else {
+                    half
+                };
+                match self.tab {
+                    Tab::Files => self.browser.step(delta),
+                    Tab::Queue => self.qstep(delta),
+                    Tab::Shares(d) => self.shares.get(d).step(delta),
+                }
+            }
+            return true;
+        }
         if self.work.dialog.is_some() {
             return self.dialog_key(key.code);
         }

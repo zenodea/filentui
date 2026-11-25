@@ -46,6 +46,48 @@ fn screen_at(app: &mut App, width: u16, height: u16) -> String {
         .join("\n")
 }
 
+pub(super) fn ctrl(app: &mut App, c: char) {
+    assert!(app.key(KeyEvent::new(
+        KeyCode::Char(c),
+        crossterm::event::KeyModifiers::CONTROL
+    )));
+}
+
+#[tokio::test]
+async fn half_page_uses_visible_height_and_never_picks_or_queues() {
+    let (home, mut app) = app();
+    let entries: Vec<_> = (0..80).map(|n| entry(&format!("{n:02}"), false)).collect();
+    app.browser.install(prepare(entries.clone()).unwrap());
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Char('v'));
+    for height in [9, 22, 39] {
+        screen_at(&mut app, 80, height);
+        let half = usize::from((app.hit.rows.height / 2).max(1));
+        ctrl(&mut app, 'd');
+        assert_eq!(app.browser.table.selected(), Some(half));
+        ctrl(&mut app, 'u');
+        ctrl(&mut app, 'u');
+        assert_eq!(app.browser.table.selected(), Some(0));
+    }
+    assert_eq!(app.browser.selection.as_ref().unwrap().len(), 1);
+    assert!(!app.work.pick && app.work.queue.rows().is_empty());
+    assert!(app.remote.0.lock().unwrap().is_empty());
+    for e in entries {
+        app.work
+            .queue
+            .enqueue(crate::queue::Job::download(e, home.path().join("Filen")).unwrap());
+    }
+    press(&mut app, KeyCode::Char('2'));
+    screen_at(&mut app, 80, 20);
+    ctrl(&mut app, 'd');
+    assert_eq!(app.work.qcursor, usize::from(app.hit.rows.height / 2));
+    press(&mut app, KeyCode::End);
+    ctrl(&mut app, 'd');
+    assert_eq!(app.work.qcursor, 79);
+    ctrl(&mut app, 'u');
+    assert_eq!(app.work.qcursor, 79 - usize::from(app.hit.rows.height / 2));
+}
+
 #[tokio::test]
 async fn back_restores_a_large_folder_and_ignores_a_late_child_listing() {
     let (_home, mut app) = app();

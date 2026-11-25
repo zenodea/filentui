@@ -73,6 +73,26 @@ async fn browsing_uses_the_share_handle_and_preserves_each_tab() {
 }
 
 #[tokio::test]
+async fn half_page_moves_only_the_active_share_cursor() {
+    use crate::browser_tests::ctrl;
+    let (_home, mut app) = app();
+    for (key, d) in [('3', Direction::Incoming), ('4', Direction::Outgoing)] {
+        press(&mut app, KeyCode::Char(key));
+        listed(&mut app, d).await;
+        let view = app.shares.get(d);
+        view.rows = vec![view.rows[0].clone(); 30];
+        screen(&mut app, 90);
+        ctrl(&mut app, 'd');
+        let half = usize::from(app.hit.rows.height / 2);
+        assert!(half > 1);
+        assert_eq!(app.shares.get(d).cursor, half);
+        ctrl(&mut app, 'u');
+        assert_eq!(app.shares.get(d).cursor, 0);
+    }
+    assert!(app.work.queue.rows().is_empty());
+}
+
+#[tokio::test]
 async fn both_share_tabs_are_discoverable_at_minimum_width() {
     let (_home, mut app) = app();
     for (key, title) in [('3', "Shared with me"), ('4', "Shared with others")] {
