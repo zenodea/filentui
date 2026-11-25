@@ -30,7 +30,7 @@ enum Page {
     Edit {
         note: Note,
         original: String,
-        text: text::Text,
+        text: Box<text::Text>,
         discard: bool,
     },
 }
@@ -131,12 +131,12 @@ impl Notes {
         self.cursor = 0;
         self.offset = 0;
     }
-    fn edit(&mut self, note: Note, body: String) {
+    fn edit(&mut self, note: Note, body: String, insert: bool) {
         // A late reader refresh must never replace a draft after the user starts typing.
         self.cancel_read();
         self.page = Page::Edit {
             note,
-            text: text::Text::new(body.clone()),
+            text: Box::new(text::Text::new(&body, insert)),
             original: body,
             discard: false,
         };
@@ -307,7 +307,7 @@ impl App {
             Reply::Open(n, body, edit, mark) => {
                 s.marks.insert(n.id.clone(), mark);
                 if edit {
-                    s.edit(n, body);
+                    s.edit(n, body, false);
                 } else {
                     s.page = Page::Read {
                         note: n,
@@ -319,7 +319,7 @@ impl App {
             }
             Reply::Created(n) => {
                 s.put_first(&n);
-                s.edit(n, String::new());
+                s.edit(n, String::new(), true);
                 s.status = "Created on Filen · Ctrl+S saves the body".into();
             }
             Reply::Saved(n, body, mark) => {
@@ -411,14 +411,14 @@ impl App {
                     return;
                 }
                 match key.code {
-                    K::Esc if original == text.as_str() => {
+                    K::Esc if text.mode() != edtui::EditorMode::Normal => text.key(key),
+                    K::Esc if text.matches(original) => {
                         self.notes.back_to_read();
                         self.notes.status.clear();
                     }
                     K::Esc => *discard = true,
-                    K::Char('s' | 'S') if ctrl => {
-                        let (n, expected, body) =
-                            (note.clone(), original.clone(), text.as_str().to_owned());
+                    K::Char('s' | 'S') if key.modifiers - Mod::SHIFT == Mod::CONTROL => {
+                        let (n, expected, body) = (note.clone(), original.clone(), text.body());
                         self.notes.marks.insert(n.id.clone(), "Not verified");
                         self.notes.start(
                             &self.tx,
@@ -431,8 +431,8 @@ impl App {
                             },
                         );
                     }
-                    K::Char('y' | 'Y') if ctrl => {
-                        let body = text.as_str().to_owned();
+                    K::Char('y' | 'Y') if key.modifiers - Mod::SHIFT == Mod::CONTROL => {
+                        let body = text.body();
                         self.copy_body(body);
                     }
                     _ => text.key(key),
@@ -478,7 +478,7 @@ impl App {
                         self.notes.status = "Read-only note · Enter to read".into()
                     }
                     K::Char('e') if let Page::Read { body, .. } = &self.notes.page => {
-                        self.notes.edit(n, body.clone())
+                        self.notes.edit(n, body.clone(), false)
                     }
                     K::Enter | K::Right | K::Char('e' | 'r') => {
                         let edit = key.code == K::Char('e');

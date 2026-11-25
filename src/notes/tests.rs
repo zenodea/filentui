@@ -85,10 +85,12 @@ async fn create_type_paste_and_save_only_on_ctrl_s() {
     assert_eq!(app.remote.read_note(&note.id).await.unwrap(), "");
 
     press(&mut app, K::Esc);
+    assert!(screen(&mut app, 100).contains("NORMAL"));
+    press(&mut app, K::Esc);
     assert!(matches!(app.notes.page, Page::Edit { discard: true, .. }));
     press(&mut app, K::Char('n')); // keep editing
     assert!(
-        matches!(&app.notes.page, Page::Edit { text, discard:false, .. } if text.as_str()==expected)
+        matches!(&app.notes.page, Page::Edit { text, discard:false, .. } if text.matches(expected))
     );
     ctrl(&mut app, 's');
     finish(&mut app).await;
@@ -96,11 +98,40 @@ async fn create_type_paste_and_save_only_on_ctrl_s() {
     assert_eq!(app.remote.read_note(&note.id).await.unwrap(), expected);
 
     press(&mut app, K::Char('e'));
+    assert!(screen(&mut app, 100).contains("NORMAL"));
+    press(&mut app, K::Char('i'));
     app.notes.paste("unsaved");
+    press(&mut app, K::Esc);
     press(&mut app, K::Esc);
     press(&mut app, K::Char('y')); // discard without writing
     assert_eq!(reader(&app), expected);
     assert_eq!(app.remote.read_note(&note.id).await.unwrap(), expected);
+    no_drive_actions(&app);
+}
+
+#[tokio::test]
+async fn vim_navigation_and_view_do_not_change_raw_cloud_body() {
+    let (_home, mut app) = app();
+    let original = "界\r\nunsafe \x1b\u{202e}\0\n";
+    let n = app.remote.create_note("raw").await.unwrap();
+    app.remote.save_note(&n.id, "", original).await.unwrap();
+    enter(&mut app).await;
+    press(&mut app, K::Char('e'));
+    finish(&mut app).await;
+    assert!(screen(&mut app, 90).contains("NORMAL"));
+    press(&mut app, K::Char('v'));
+    press(&mut app, K::Char('j'));
+    let shown = screen(&mut app, 90);
+    assert!(shown.contains("VISUAL") && !shown.contains('\x1b') && !shown.contains('\u{202e}'));
+    press(&mut app, K::Char('i')); // partial `vi…` must not swallow Esc
+    press(&mut app, K::Esc);
+    assert!(screen(&mut app, 90).contains("NORMAL"));
+    press(&mut app, K::Esc); // nothing changed: no discard prompt or remote save
+    assert_eq!(reader(&app), original);
+    press(&mut app, K::Char('e'));
+    ctrl(&mut app, 's');
+    finish(&mut app).await;
+    assert_eq!(app.remote.read_note(&n.id).await.unwrap(), original);
     no_drive_actions(&app);
 }
 
@@ -119,7 +150,7 @@ async fn stale_save_preserves_the_draft_and_the_other_writers_change() {
     ctrl(&mut app, 's');
     finish(&mut app).await;
     assert!(
-        matches!(&app.notes.page, Page::Edit{text,original,..} if text.as_str()=="my unsaved draft" && original.is_empty())
+        matches!(&app.notes.page, Page::Edit{text,original,..} if text.matches("my unsaved draft") && original.is_empty())
     );
     assert!(app.notes.status.contains("changed"));
     assert_eq!(app.remote.read_note(&note.id).await.unwrap(), "newer body");
@@ -145,7 +176,7 @@ async fn readonly_source_cannot_be_edited_but_its_duplicate_is_selected_and_inde
     assert_eq!(app.notes.rows.len(), 2);
     press(&mut app, K::Char('e'));
     finish(&mut app).await;
-    press(&mut app, K::End);
+    press(&mut app, K::Char('A'));
     app.notes.paste(" copy");
     ctrl(&mut app, 's');
     finish(&mut app).await;

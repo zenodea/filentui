@@ -1,224 +1,268 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use ratatui::{Frame, layout::Rect, style::Style, text::Span, widgets::Clear};
-use std::{cell::Cell, ops::Range};
+use super::view::safe_char;
+use crossterm::event::{KeyCode as K, KeyEvent, KeyEventKind, KeyModifiers as Mod};
+use edtui::{
+    EditorEventHandler, EditorMode as Mode, EditorState, EditorTheme, EditorView, Index2, Lines,
+    RowIndex,
+    actions::{ChangeSelection, DeleteWordForward, SwitchMode},
+    clipboard::ClipboardTrait,
+    events::{KeyEventRegister, KeyInput},
+};
+use ratatui::{
+    Frame,
+    layout::Rect,
+    style::{Modifier, Style},
+    widgets::Clear,
+};
 
+use std::{cell::RefCell, rc::Rc};
+
+// edtui uses a leading LF to distinguish a linewise yank. Keep its register note-local.
+#[derive(Clone, Default)]
+struct Register(Rc<RefCell<String>>);
+impl ClipboardTrait for Register {
+    fn get_text(&mut self) -> String {
+        self.0.borrow().clone()
+    }
+    fn set_text(&mut self, text: String) {
+        *self.0.borrow_mut() = text;
+    }
+}
+
+/// The editable state, undo history, and Vim register live only for this draft.
 pub(super) struct Text {
-    value: String,
-    cursor: usize, // UTF-8 byte offset, independent of terminal cell width.
-    preferred_column: Option<usize>,
-    viewport: Cell<(usize, usize)>, // first row, first display column
+    state: EditorState,
+    events: EditorEventHandler,
+    register: Register,
 }
 
 impl Text {
-    pub fn new(text: String) -> Self {
+    pub fn new(body: &str, insert: bool) -> Self {
+        // Lines::from uses str::lines(), which silently strips CR in CRLF notes.
+        let lines = Lines::new(
+            body.split('\n')
+                .map(|row| row.chars().collect())
+                .collect::<Vec<_>>(),
+        );
+        let mut state = EditorState::new(lines);
+        let register = Register::default();
+        state.set_clipboard(register.clone());
+        let mut events = EditorEventHandler::vim_mode();
+        events.key_handler.insert(
+            KeyEventRegister::n(vec![KeyInput::new('d'), KeyInput::new('w')]),
+            DeleteWordForward(1),
+        );
+        if insert {
+            state.execute(SwitchMode(Mode::Insert));
+        }
         Self {
-            value: text,
-            cursor: 0,
-            preferred_column: None,
-            viewport: Cell::new((0, 0)),
+            state,
+            events,
+            register,
         }
     }
 
-    pub fn as_str(&self) -> &str {
-        &self.value
+    pub fn body(&self) -> String {
+        self.state.lines.to_string()
+    }
+
+    pub fn matches(&self, body: &str) -> bool {
+        let mut rows = body.split('\n');
+        self.state.lines.iter_row().all(|line| {
+            rows.next()
+                .is_some_and(|s| s.chars().eq(line.iter().copied()))
+        }) && rows.next().is_none()
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.state.mode
+    }
+
+    pub fn mode_title(&self) -> String {
+        if self.mode() == Mode::Search {
+            format!(
+                "SEARCH /{}",
+                super::view::safe(&self.state.search_pattern())
+            )
+        } else {
+            self.mode().name().to_ascii_uppercase()
+        }
     }
 
     pub fn paste(&mut self, text: &str) {
-        if text.contains("\r\n") {
-            self.insert(&text.replace("\r\n", "\n"));
-        } else {
-            self.insert(text);
+        if text.is_empty() || self.mode() == Mode::Search {
+            return;
+        }
+        // Terminal paste is literal input, not the Vim register's `p` action (which
+        // appends *after* the cursor and interprets a leading LF as a linewise yank).
+        let replace_selection = self.mode() == Mode::Visual;
+        if self.mode() != Mode::Insert {
+            self.state.execute(SwitchMode(Mode::Insert));
+        }
+        if replace_selection {
+            self.state.execute(ChangeSelection);
+        }
+        self.clamp();
+        let pos = &mut self.state.cursor;
+        let lines = &mut self.state.lines;
+        let row = lines.get_mut(RowIndex::new(pos.row)).unwrap();
+        let tail = row.split_off(pos.col);
+        let normalized = text.replace("\r\n", "\n");
+        let mut rows = normalized.split('\n');
+        row.extend(rows.next().unwrap().chars());
+        pos.col = row.len();
+        for s in rows {
+            let row: Vec<char> = s.chars().collect();
+            pos.row += 1;
+            pos.col = row.len();
+            lines.insert(RowIndex::new(pos.row), row);
+        }
+        lines.get_mut(RowIndex::new(pos.row)).unwrap().extend(tail);
+    }
+
+    fn clamp(&mut self) {
+        // Several native motions keep the old column on shorter rows. Never feed
+        // an out-of-range cursor or selection back into a destructive command.
+        if self.state.lines.is_empty() {
+            self.state.lines.push(Vec::new());
+        }
+        let lines = &self.state.lines;
+        let clamp = |p: &mut Index2, insert: bool| {
+            p.row = p.row.min(lines.len() - 1);
+            let len = lines.len_col(p.row).unwrap_or_default();
+            p.col = p.col.min(if insert { len } else { len.saturating_sub(1) });
+        };
+        let insert = self.mode() == Mode::Insert;
+        clamp(&mut self.state.cursor, insert);
+        if let Some(s) = &mut self.state.selection {
+            clamp(&mut s.start, false);
+            clamp(&mut s.end, false);
         }
     }
 
-    fn insert(&mut self, text: &str) {
-        self.value.insert_str(self.cursor, text);
-        self.cursor += text.len();
-        self.finish_edit();
-    }
-
-    fn line(&self, at: usize) -> Range<usize> {
-        let start = self.value[..at].rfind('\n').map_or(0, |i| i + 1);
-        let end = self.value[at..]
-            .find('\n')
-            .map_or(self.value.len(), |i| at + i);
-        start..end
-    }
-
-    fn finish_edit(&mut self) {
-        self.preferred_column = None;
-        let line = self.line(self.cursor);
-        if self.cursor == line.start || self.cursor == line.end {
-            return;
-        }
-        // Joining lines or inserting before a combining mark can form a new grapheme.
-        let offset = self.cursor - line.start;
-        cells(&self.value[line.clone()], |bytes, _, _| {
-            if bytes.start < offset && offset < bytes.end {
-                self.cursor = line.start + bytes.end;
-            }
-        });
-    }
-
-    fn neighbour(&self, right: bool) -> usize {
-        let line = self.line(self.cursor);
-        let mut next = if right {
-            (line.end + 1).min(self.value.len())
-        } else {
-            line.start.saturating_sub(1)
-        };
-        cells(&self.value[line.clone()], |bytes, _, _| {
-            if right && self.cursor < line.start + bytes.end {
-                next = next.min(line.start + bytes.end);
-            } else if !right && line.start + bytes.start < self.cursor {
-                next = line.start + bytes.start;
-            }
-        });
-        next
-    }
-
-    fn vertical(&mut self, down: bool) {
-        let from = self.line(self.cursor);
-        let target = if down && from.end < self.value.len() {
-            self.line(from.end + 1)
-        } else if !down && from.start > 0 {
-            self.line(from.start - 1)
-        } else {
-            return;
-        };
-        let wanted = *self
-            .preferred_column
-            .get_or_insert_with(|| columns(&self.value[from.start..self.cursor]));
-        let mut at = target.start;
-        cells(&self.value[target.clone()], |bytes, cols, _| {
-            if cols.end <= wanted {
-                at = target.start + bytes.end;
-            }
-        });
-        self.cursor = at;
-    }
-
-    pub fn key(&mut self, key: KeyEvent) {
+    pub fn key(&mut self, mut key: KeyEvent) {
         if key.kind == KeyEventKind::Release
-            || key.modifiers.intersects(
-                KeyModifiers::CONTROL
-                    | KeyModifiers::ALT
-                    | KeyModifiers::SUPER
-                    | KeyModifiers::META
-                    | KeyModifiers::HYPER,
-            )
+            || key
+                .modifiers
+                .intersects(Mod::SUPER | Mod::META | Mod::HYPER)
         {
             return;
         }
+        // edtui 0.11.2's crossterm conversion panics on unsupported keys (e.g. F1/BackTab).
         match key.code {
-            KeyCode::Up => self.vertical(false),
-            KeyCode::Down => self.vertical(true),
-            KeyCode::Char(c) if !c.is_control() => self.insert(c.encode_utf8(&mut [0; 4])),
-            KeyCode::Enter => self.insert("\n"),
-            KeyCode::Tab => self.insert("\t"),
-            KeyCode::Backspace | KeyCode::Delete => {
-                let other = self.neighbour(key.code == KeyCode::Delete);
-                let start = self.cursor.min(other);
-                self.value.replace_range(start..self.cursor.max(other), "");
-                self.cursor = start;
-                self.finish_edit();
+            K::Char(c) if !c.is_control() => {
+                if self.mode() != Mode::Insert && key.modifiers.intersection(!Mod::SHIFT).is_empty()
+                {
+                    // Legacy terminals send `G`/`$` without reporting a Shift modifier.
+                    key.modifiers.set(
+                        Mod::SHIFT,
+                        c.is_ascii_uppercase() && self.mode() != Mode::Search,
+                    );
+                }
             }
-            KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End => {
-                self.cursor = match key.code {
-                    KeyCode::Home => self.line(self.cursor).start,
-                    KeyCode::End => self.line(self.cursor).end,
-                    _ => self.neighbour(key.code == KeyCode::Right),
-                };
-                self.preferred_column = None;
-            }
-            _ => {}
+            K::Esc
+            | K::Enter
+            | K::Tab
+            | K::Backspace
+            | K::Delete
+            | K::Left
+            | K::Right
+            | K::Up
+            | K::Down
+            | K::Home
+            | K::End
+            | K::PageUp
+            | K::PageDown => (),
+            _ => return,
         }
+        let rows_before = self.state.lines.len();
+        let linewise_at_end = self.mode() == Mode::Normal
+            && key.code == K::Char('p')
+            && self.state.cursor.row + 1 == rows_before
+            && self.register.0.borrow().starts_with('\n');
+        self.events.on_key_event(key, &mut self.state);
+        if linewise_at_end && self.state.lines.len() > rows_before {
+            // edtui 0.11.2 puts linewise text *above* the final row; p means below.
+            let old_last = self
+                .state
+                .lines
+                .remove(RowIndex::new(self.state.lines.len() - 1));
+            if rows_before != 1 || !old_last.is_empty() {
+                self.state
+                    .lines
+                    .insert(RowIndex::new(rows_before - 1), old_last);
+                self.state.cursor.row += 1;
+            }
+        }
+        // A partial multi-key operator (e.g. `vi`) can consume Esc without changing mode.
+        if key.code == K::Esc && self.mode() != Mode::Normal {
+            self.state.execute(SwitchMode(Mode::Normal));
+        }
+        self.clamp();
     }
 
-    pub fn draw(&self, f: &mut Frame, area: Rect) {
+    pub fn draw(&mut self, f: &mut Frame, area: Rect) {
         let area = area.intersection(f.area());
         if area.is_empty() {
             return;
         }
-        let line = self.line(self.cursor);
-        let row = self.value[..line.start]
-            .bytes()
-            .filter(|&b| b == b'\n')
-            .count();
-        let col = columns(&self.value[line.start..self.cursor]);
-        let (top, left) = self.viewport.get();
-        let top = follow(top, row, area.height);
-        let left = follow(left, col, area.width);
-        self.viewport.set((top, left));
-        f.render_widget(Clear, area);
-        for (y, line) in self
-            .value
-            .split('\n')
+        let (left, top) = self.state.viewport_offset();
+        let row = self.state.cursor.row;
+        let top = top
+            .min(row)
+            .max(row.saturating_sub(usize::from(area.height) - 1));
+        // Render only visible rows, with a one-scalar-for-one-scalar display projection.
+        // Raw controls/CR/bidi never reach the terminal or get replaced in the draft.
+        let rows: Vec<_> = self
+            .state
+            .lines
+            .iter_row()
             .skip(top)
             .take(area.height.into())
-            .enumerate()
+            .map(|row| {
+                row.iter()
+                    .map(|&c| if c == '\t' { c } else { safe_char(c) })
+                    .collect()
+            })
+            .collect();
+        let mut view = EditorState::new(Lines::new(rows));
+        view.mode = self.mode();
+        view.cursor = Index2::new(row - top, self.state.cursor.col);
+        if let Some(s) = &self.state.selection
+            && s.end().row >= top
+            && s.start().row < top + usize::from(area.height)
         {
-            cells(line, |_, cols, symbol| {
-                // Omit a partially clipped grapheme rather than painting into a neighbouring pane.
-                if cols.start >= left && cols.end - left <= usize::from(area.width) {
-                    f.buffer_mut().set_string(
-                        area.x + (cols.start - left) as u16,
-                        area.y + y as u16,
-                        symbol,
-                        Style::default(),
-                    );
-                }
-            });
-        }
-        f.set_cursor_position((area.x + (col - left) as u16, area.y + (row - top) as u16));
-    }
-}
-
-fn follow(origin: usize, cursor: usize, extent: u16) -> usize {
-    origin
-        .min(cursor)
-        .max(cursor.saturating_sub(usize::from(extent) - 1))
-}
-
-fn columns(line: &str) -> usize {
-    cells(line, |_, _, _| {})
-}
-
-// The same layout drives navigation, clipping, and rendering. Never put untrusted controls in a cell.
-fn cells(line: &str, mut visit: impl FnMut(Range<usize>, Range<usize>, &str)) -> usize {
-    let special = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{206f}')
-    };
-    let (mut byte, mut col) = (0, 0);
-    for (end, control) in line
-        .match_indices(special)
-        .chain(std::iter::once((line.len(), "")))
-    {
-        let span = Span::raw(&line[byte..end]);
-        for g in span.styled_graphemes(Style::default()) {
-            let width = Span::raw(g.symbol).width();
-            let next = byte + g.symbol.len();
-            let right = col + width.max(1);
-            visit(
-                byte..next,
-                col..right,
-                if width == 0 { "�" } else { g.symbol },
-            );
-            (byte, col) = (next, right);
-        }
-        if !control.is_empty() {
-            let next = end + control.len();
-            let (right, symbol) = if control == "\t" {
-                (col + 4 - col % 4, " ")
+            let mut visible = s.clone();
+            visible.start = if s.start().row < top {
+                Index2::new(0, 0)
             } else {
-                (col + 1, "�")
+                Index2::new(s.start().row - top, s.start().col)
             };
-            visit(end..next, col..right, symbol);
-            (byte, col) = (next, right);
+            visible.end = Index2::new(s.end().row - top, s.end().col);
+            view.selection = Some(visible);
         }
+        view.set_viewport_offset(left, 0);
+        let theme = EditorTheme::default()
+            .hide_status_line()
+            .hide_cursor()
+            .selection_style(Style::default().add_modifier(Modifier::REVERSED));
+        f.render_widget(Clear, area);
+        f.render_widget(
+            EditorView::new(&mut view)
+                .wrap(false)
+                .tab_width(4)
+                .theme(theme),
+            area,
+        );
+        if let Some(pos) = view.cursor_screen_position() {
+            f.set_cursor_position((
+                pos.x.clamp(area.x, area.right() - 1),
+                pos.y.clamp(area.y, area.bottom() - 1),
+            ));
+        }
+        self.state
+            .set_viewport_offset(view.viewport_offset().0, top);
+        self.state.set_viewport_height(area.height.into());
     }
-    col
 }
 
 #[cfg(test)]
@@ -226,84 +270,60 @@ mod tests {
     use super::*;
     use ratatui::{Terminal, backend::TestBackend};
 
-    fn keys(text: &mut Text, keys: &[KeyCode]) {
-        for &code in keys {
-            text.key(KeyEvent::from(code));
+    fn keys(t: &mut Text, seq: &str) {
+        for c in seq.chars() {
+            t.key(KeyEvent::from(K::Char(c)));
         }
     }
 
     #[test]
-    fn edits_graphemes_and_crosses_line_boundaries() {
-        use KeyCode::*;
-        let mut t = Text::new(String::new());
-        keys(
-            &mut t,
-            &[
-                Char('界'),
-                Char('e'),
-                Char('\u{301}'),
-                Char('!'),
-                Enter,
-                Tab,
-                Char('ß'),
-            ],
-        );
-        assert_eq!(t.as_str(), "界e\u{301}!\n\tß");
-        keys(
-            &mut t,
-            &[Home, Left, Backspace, Left, Delete, Right, Backspace],
-        );
-        assert_eq!(t.as_str(), "界\tß");
-        t.key(KeyEvent::new(Char('s'), KeyModifiers::CONTROL));
-        t.key(KeyEvent::new(Char('x'), KeyModifiers::ALT));
-        t.key(KeyEvent::new_with_kind(
-            Char('y'),
-            KeyModifiers::NONE,
-            KeyEventKind::Release,
-        ));
-        keys(&mut t, &[Esc, End, Delete]);
-        assert_eq!(t.as_str(), "界\tß");
+    fn normal_visual_register_undo_and_redo() {
+        let mut t = Text::new("界語\nmore", false);
+        keys(&mut t, "vly");
+        assert_eq!(t.mode(), Mode::Normal);
+        keys(&mut t, "$p");
+        assert_eq!(t.body(), "界語界語\nmore");
+        keys(&mut t, "u");
+        assert!(t.matches("界語\nmore"));
+        t.key(KeyEvent::new(K::Char('r'), Mod::CONTROL));
+        assert!(t.matches("界語界語\nmore"));
+        keys(&mut t, "gg0dd");
+        assert_eq!(t.body(), "more");
+        keys(&mut t, "p");
+        assert_eq!(t.body(), "more\n界語界語");
+        keys(&mut t, "u");
+        keys(&mut t, "iα!");
+        t.key(KeyEvent::from(K::Esc));
+        assert_eq!(t.body(), "α!more");
     }
 
     #[test]
-    fn vertical_movement_remembers_a_visual_column_across_short_lines() {
-        use KeyCode::*;
-        let mut t = Text::new("a界bc\nx\n1234567".into());
-        keys(&mut t, &[End, Down, Down, Char('!')]);
-        assert_eq!(t.as_str(), "a界bc\nx\n12345!67");
-        keys(&mut t, &[Up, Home, Up, Char('>')]);
-        assert!(t.as_str().starts_with(">a界"));
-    }
-
-    #[test]
-    fn scrolled_view_clips_clusters_and_keeps_cursor_in_its_own_pane() {
-        let mut t = Text::new("zero\none\n界e\u{301}\t!".into());
-        keys(&mut t, &[KeyCode::Down, KeyCode::Down, KeyCode::End]);
-        let mut term = Terminal::new(TestBackend::new(7, 4)).unwrap();
-        let area = Rect::new(1, 1, 4, 2);
-        term.draw(|f| t.draw(f, area)).unwrap();
-        let buf = term.backend().buffer();
-        assert_eq!(buf[(1, 2)].symbol(), "e\u{301}");
-        assert_eq!(buf[(3, 2)].symbol(), "!");
-        assert_eq!(buf[(5, 2)].symbol(), " ");
-        assert_eq!(term.backend().cursor_position(), (4, 2).into());
-        keys(&mut t, &[KeyCode::Home, KeyCode::Up, KeyCode::Up]);
-        term.draw(|f| t.draw(f, area)).unwrap();
-        assert_eq!(term.backend().cursor_position(), (1, 1).into());
-        assert_eq!(term.backend().buffer()[(1, 1)].symbol(), "z");
-    }
-
-    #[test]
-    fn paste_normalizes_crlf_but_controls_and_bidi_never_reach_the_terminal() {
-        let mut t = Text::new(String::new());
-        t.paste("α\r\n\t\x1b[2J\u{85}\u{202e}\u{061c}\u{200f}!\n");
-        assert_eq!(t.as_str(), "α\n\t\x1b[2J\u{85}\u{202e}\u{061c}\u{200f}!\n");
-        let mut term = Terminal::new(TestBackend::new(16, 3)).unwrap();
+    fn raw_mixed_line_endings_safe_render_and_unsupported_keys() {
+        let original = "x\r\n\t\x1b[2J\u{85}\u{202e}\u{061c}\u{200f}界e\u{301}\n";
+        let mut t = Text::new(original, false);
+        for key in [K::F(1), K::Null, K::BackTab, K::Insert] {
+            t.key(KeyEvent::from(key));
+        }
+        keys(&mut t, "jv$");
+        let mut term = Terminal::new(TestBackend::new(24, 4)).unwrap();
         term.draw(|f| t.draw(f, f.area())).unwrap();
-        let line: String = (0..16)
-            .map(|x| term.backend().buffer()[(x, 1)].symbol())
-            .collect();
-        assert_eq!(line.trim_end(), "    �[2J����!");
-        assert_eq!(term.backend().cursor_position(), (0, 2).into());
+        let cells = &term.backend().buffer().content;
+        assert!(cells.iter().any(|c| c.symbol() == "�"));
+        assert!(
+            cells
+                .iter()
+                .any(|c| c.modifier.contains(Modifier::REVERSED))
+        );
+        assert!(
+            cells
+                .iter()
+                .all(|cell| cell.symbol().chars().all(|c| c == safe_char(c)))
+        );
+        assert_eq!(t.body(), original);
+        t.key(KeyEvent::from(K::Esc));
+        keys(&mut t, "Gix");
+        t.paste("\r\n🌱\n");
+        keys(&mut t, "z");
+        assert_eq!(t.body(), format!("{original}x\n🌱\nz"));
     }
 }

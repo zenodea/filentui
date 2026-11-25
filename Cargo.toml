@@ -12,6 +12,7 @@ anyhow = "1"
 base64 = "0.22"
 blake3 = "1"
 crossterm = "0.29"
+edtui = { version = "=0.11.2", default-features = false }
 filen-sdk-rs = { git = "https://github.com/FilenCloudDienste/filen-rs", rev = "c93cedd1f7c3968c5e6a28e260ff4b302c2f12f6", default-features = false, features = ["multi-threaded-crypto"] }
 futures-util = { version = "0.3", features = ["io"] }
 libc = "0.2"

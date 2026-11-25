@@ -17,22 +17,26 @@ pub(crate) const HELP: &str = concat!(
     "c / O            Copy text to clipboard / reveal local copy\n",
     "r                Refresh the list or reload the open note\n\n",
     "Reader: c copies the text; Esc returns to the list.\n",
-    "Editor: Ctrl+S saves to Filen; Ctrl+Y copies the draft.\n",
-    "Esc goes back. If there are changes, y discards them; Esc keeps editing.\n",
+    "Vim editor: i/a insert/append, v select, hjkl move, dd/dw delete.\n",
+    "yy/p yank/put in this draft only; u undo, Ctrl+R redo.\n",
+    "Ctrl+S saves to Filen; Ctrl+Y copies the draft to the system clipboard.\n",
+    "Esc returns to Normal, then back. Edited drafts ask before discarding.\n",
     "Read-only notes can be read and copied, but not edited here.\n\n",
     "Press any key to return."
 );
 
-fn safe(s: &str) -> String {
-    s.chars()
-        .map(|c| {
-            if c.is_control() || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{206f}') {
-                '�'
-            } else {
-                c
-            }
-        })
-        .collect()
+pub(super) fn safe_char(c: char) -> char {
+    if c.is_control()
+        || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{206f}')
+    {
+        '�'
+    } else {
+        c
+    }
+}
+
+pub(super) fn safe(s: &str) -> String {
+    s.chars().map(safe_char).collect()
 }
 
 /// Belongs to one immutable reader body; resizing reflows it, scrolling only slices it.
@@ -242,21 +246,36 @@ pub(crate) fn draw(f: &mut Frame, app: &mut App, body: Rect, status: Rect, foot:
             discard,
         } => {
             let mode = if *discard {
-                "Discard draft?"
-            } else if text.as_str() == original {
-                "Edit"
+                "Discard draft?".into()
             } else {
-                "Edit · unsaved"
+                text.mode_title()
             };
-            let inner = canvas(f, body, format!(" {mode} · {} ", safe(&note.title)));
+            let changed = if text.matches(original) {
+                ""
+            } else {
+                " · unsaved"
+            };
+            let inner = canvas(
+                f,
+                body,
+                format!(" {mode}{changed} · {} ", safe(&note.title)),
+            );
             text.draw(f, inner);
             hints = if *discard {
                 vec![("y", "discard"), ("Esc", "keep editing")]
+            } else if text.mode() == edtui::EditorMode::Normal {
+                vec![
+                    ("i/a", "insert/append"),
+                    ("v", "select"),
+                    ("Ctrl+S", "save"),
+                    ("Esc", "back"),
+                    ("Ctrl+Y", "copy draft"),
+                ]
             } else {
                 vec![
+                    ("Esc", "Normal"),
                     ("Ctrl+S", "save"),
                     ("Ctrl+Y", "copy draft"),
-                    ("Esc", "back"),
                 ]
             };
         }
