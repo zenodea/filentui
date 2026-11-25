@@ -2,6 +2,7 @@
 //! park it, run other jobs, and call `run` again with an explicit decision.
 use crate::remote::{Collision, Entry, Progress, Remote};
 use anyhow::{Context, Result, ensure};
+use filen_tui::remote::name_key;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
@@ -125,10 +126,7 @@ async fn listing(r: &impl Storage, dir: &Entry) -> Result<Vec<Entry>> {
     let mut names = HashSet::new();
     for e in &entries {
         safe_name(&e.name)?;
-        ensure!(
-            names.insert(e.name.to_lowercase()),
-            "ambiguous Filen filenames"
-        );
+        ensure!(names.insert(name_key(&e.name)), "ambiguous Filen filenames");
     }
     entries.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(entries)
@@ -213,10 +211,10 @@ impl Job {
         // Do not drop an upload/done request in flight: the SDK waits for
         // acknowledgement once remote finalization has started.
         let result = self.process(r, checks, decision, cancel, &events).await;
-        if cancel.is_cancelled() {
-            Ok(Outcome::Cancelled)
-        } else {
-            result
+        match result {
+            Ok(Outcome::Complete) => Ok(Outcome::Complete),
+            _ if cancel.is_cancelled() => Ok(Outcome::Cancelled),
+            other => other,
         }
     }
     async fn scan(&mut self, r: &impl Storage, cancel: &CancellationToken) -> Result<()> {
@@ -275,7 +273,7 @@ impl Job {
                     for (n, dir) in children.entries {
                         safe_name(&n)?;
                         ensure!(
-                            names.insert(n.to_lowercase()),
+                            names.insert(name_key(&n)),
                             "ambiguous local filenames for Filen"
                         );
                         pending.push_back(Item {
@@ -390,6 +388,14 @@ impl Job {
             }
             self.work.pop_front();
             self.done += usize::from(!item.dir);
+            if cancel.is_cancelled() && !self.work.is_empty() {
+                events(Event::Progress {
+                    done: self.done,
+                    total: self.total,
+                    path: item.path,
+                });
+                return Ok(Outcome::Cancelled);
+            }
         }
         if let Direction::Down(e) = &self.direction
             && e.is_dir

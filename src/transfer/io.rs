@@ -103,11 +103,11 @@ pub(super) async fn upload(
         stamp.kind == if item.dir { Kind::Dir } else { Kind::File },
         "upload source changed type"
     );
-    let folded = name.to_lowercase();
+    let folded = name_key(name);
     let existing = interrupt(cancel, listing(r, parent))
         .await?
         .into_iter()
-        .find(|e| e.name.to_lowercase() == folded);
+        .find(|e| name_key(&e.name) == folded);
     let mut collision = Collision::Fail;
     if let Some(e) = existing {
         if item.dir && e.is_dir {

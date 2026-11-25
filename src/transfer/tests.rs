@@ -15,6 +15,7 @@ struct Memory {
     listings: Mutex<HashMap<String, Vec<Entry>>>,
     bytes: Mutex<HashMap<String, Vec<u8>>>,
     writes: AtomicUsize,
+    cancel_on_ack: bool,
     hook: Mutex<Option<DownloadHook>>,
 }
 fn file(id: &str, name: &str, b: &[u8]) -> Entry {
@@ -56,9 +57,12 @@ impl Storage for Memory {
             .cloned()
             .unwrap_or_default())
     }
-    async fn mkdir(&self, parent: &Entry, name: &str, _: &CancellationToken) -> Result<Entry> {
+    async fn mkdir(&self, parent: &Entry, name: &str, cancel: &CancellationToken) -> Result<Entry> {
         let e = dir(name);
         self.put(parent, &e, b"");
+        if self.cancel_on_ack {
+            cancel.cancel()
+        }
         Ok(e)
     }
     async fn download(
@@ -84,7 +88,7 @@ impl Storage for Memory {
         p: &Path,
         collision: Collision,
         progress: Progress,
-        _: &CancellationToken,
+        cancel: &CancellationToken,
     ) -> Result<Entry> {
         let b = fs::read(p)?;
         progress(b.len() as u64);
@@ -92,7 +96,7 @@ impl Storage for Memory {
         let list = listings.entry(parent.id.clone()).or_default();
         let old = list
             .iter()
-            .position(|e| e.name.to_lowercase() == name.to_lowercase());
+            .position(|e| name_key(&e.name) == name_key(name));
         match (collision, old) {
             (Collision::Fail, None) => {}
             (Collision::Replace(id), Some(i)) => {
@@ -105,6 +109,9 @@ impl Storage for Memory {
         let e = file(&format!("up-{i}"), name, &b);
         list.push(e.clone());
         self.bytes.lock().unwrap().insert(e.id.clone(), b);
+        if self.cancel_on_ack {
+            cancel.cancel()
+        }
         Ok(e)
     }
 }
@@ -428,6 +435,7 @@ async fn hostile_remote_scan_is_rejected_before_creating_anything() -> Result<()
         vec![dir("../outside")],
         vec![dir("root")],
         vec![dir("one"), dir("ONE")],
+        vec![dir("CAFÉ"), dir("cafe\u{301}")],
     ] {
         let r = Memory::default();
         let root = dir("root");
@@ -438,6 +446,80 @@ async fn hostile_remote_scan_is_rejected_before_creating_anything() -> Result<()
         assert!(run(&mut j, &r, &c, None).await.is_err());
         assert_eq!(fs::read_dir(tmp.path())?.count(), 0);
     }
+    Ok(())
+}
+#[tokio::test]
+async fn late_cancel_keeps_a_final_ack_but_stops_remaining_children() -> Result<()> {
+    let tmp = tempdir()?;
+    let c = Checks::default();
+    let dest = dir("dest");
+    let r = Memory {
+        cancel_on_ack: true,
+        ..Default::default()
+    };
+    let empty = tmp.path().join("empty");
+    fs::create_dir(&empty)?;
+    let note = tmp.path().join("note");
+    fs::write(&note, b"data")?;
+    for path in [empty, note] {
+        let mut j = Job::upload(path, dest.clone())?;
+        let cancel = CancellationToken::new();
+        assert!(matches!(
+            j.drive(&r, &c, None, &cancel, Arc::new(|_| ())).await?,
+            Outcome::Complete
+        ));
+        assert!(cancel.is_cancelled());
+    }
+    let local = tmp.path().join("tree");
+    fs::create_dir(&local)?;
+    for name in ["a", "b"] {
+        fs::write(local.join(name), name)?;
+    }
+    let tree = dir("tree");
+    r.put(&dest, &tree, b"");
+    let mut j = Job::upload(local, dest)?;
+    let counts = Arc::new(Mutex::new((0, 0)));
+    let last = counts.clone();
+    let outcome = j
+        .drive(
+            &r,
+            &c,
+            None,
+            &CancellationToken::new(),
+            Arc::new(move |e| {
+                if let Event::Progress { done, total, .. } = e {
+                    *last.lock().unwrap() = (done, total)
+                }
+            }),
+        )
+        .await?;
+    assert!(matches!(outcome, Outcome::Cancelled));
+    assert_eq!(*counts.lock().unwrap(), (1, 2));
+    let children = r.list(&tree).await?;
+    assert_eq!(children.len(), 1);
+    assert_eq!(children[0].name, "a");
+    Ok(())
+}
+#[tokio::test]
+async fn upload_conflicts_use_filen_normalized_names() -> Result<()> {
+    let tmp = tempdir()?;
+    let c = Checks::default();
+    let dest = dir("dest");
+    let r = Memory::default();
+    let folder = tmp.path().join("folder");
+    fs::create_dir(&folder)?;
+    let p = folder.join("cafe\u{301}");
+    fs::write(&p, b"new")?;
+    r.put(&dest, &file("id", "CAFÉ", b"old"), b"old");
+    let mut job = Job::upload(p, dest.clone())?;
+    assert!(matches!(
+        run(&mut job, &r, &c, None).await?,
+        Outcome::Blocked(_)
+    ));
+    fs::write(folder.join("CAFÉ"), b"old")?;
+    let mut job = Job::upload(folder, dest)?;
+    assert!(run(&mut job, &r, &c, None).await.is_err());
+    assert_eq!(r.writes.load(Ordering::Relaxed), 0);
     Ok(())
 }
 #[tokio::test]
