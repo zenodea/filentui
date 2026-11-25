@@ -2,7 +2,7 @@ use std::process::{Command, Output, Stdio};
 
 fn cli(args: &[&str]) -> Output {
     let home = tempfile::tempdir().unwrap();
-    Command::new(env!("CARGO_BIN_EXE_filen-tui"))
+    Command::new(env!("CARGO_BIN_EXE_filentui"))
         .args(args)
         .env_clear()
         .env("HOME", home.path())
@@ -15,11 +15,8 @@ fn cli(args: &[&str]) -> Output {
 #[test]
 fn help_and_version_work_without_an_account_or_terminal() {
     for (flag, expected) in [
-        ("--help", "Usage: filen-tui"),
-        (
-            "--version",
-            concat!("filen-tui ", env!("CARGO_PKG_VERSION")),
-        ),
+        ("--help", "Usage: filentui"),
+        ("--version", concat!("filentui ", env!("CARGO_PKG_VERSION"))),
     ] {
         let out = cli(&[flag]);
         assert!(out.status.success(), "{out:?}");

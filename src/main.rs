@@ -26,7 +26,7 @@ use tokio::{
     task::JoinHandle,
 };
 
-const HELP: &str = "filen-tui — browse your Filen drive\n\nUsage: filen-tui\n       filen-tui --help | --version\n\nSign in interactively. No password or token is accepted on the command line.\nDownloads go to ~/Filen/ and preserve the remote folder structure.";
+const HELP: &str = "filentui — browse your Filen drive\n\nUsage: filentui\n       filentui --help | --version\n\nSign in interactively. No password or token is accepted on the command line.\nDownloads go to ~/Filen/ and preserve the remote folder structure.";
 
 enum Message {
     Listing(u64, Result<Vec<Entry>>),
@@ -293,13 +293,13 @@ async fn main() -> Result<()> {
             return Ok(());
         }
         if args.len() == 1 && (args[0] == "--version" || args[0] == "-V") {
-            println!("filen-tui {}", env!("CARGO_PKG_VERSION"));
+            println!("filentui {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
         bail!("unknown argument; use --help");
     }
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        bail!("filen-tui needs an interactive terminal");
+        bail!("filentui needs an interactive terminal");
     }
     let home = std::env::home_dir().context("no home directory for downloads")?;
     let remote = remote::login().await.context("Filen sign-in failed")?;

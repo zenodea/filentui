@@ -1,4 +1,4 @@
-# filen-tui
+# filentui
 
 A keyboard-driven Filen Drive browser for Linux. Browse your account, see which local files match, and queue uploads and downloads without syncing or deleting unrelated files. Downloads mirror the selected **path** under `~/Filen/`, not the contents of the whole drive.
 
@@ -8,6 +8,13 @@ Install Rust with rustup and a C compiler/linker, then run from this checkout:
 
 ```sh
 cargo run --locked
+```
+
+To install the executable on your Cargo `PATH`:
+
+```sh
+cargo install --locked --path .
+filentui
 ```
 
 The first build fetches the pinned Filen Rust SDK, its dependencies, and the nightly compiler the SDK requires. Sign in **in the terminal** using your Filen email and password; if requested, enter your two-factor code. Passwords and codes are hidden. The app does not read your Filen CLI config, export credentials, or persist a login. You sign in again next time.
