@@ -95,18 +95,23 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(other.read_text(), 'keep me')
         self.assertIn('secret-tool', first)
         self.assertIn('unlocked Secret Service', first)
-        line = first.split('For this terminal, run:\n  ')[1].splitlines()[0]
+        self.assertIn('For this terminal, run:\n  export PATH="$HOME/.local/bin:$PATH"\n  filentui\n', first)
+        profile_after_install = profile.read_text()
+        bashrc = self.home / '.bashrc'
+        bashrc_after_install = bashrc.read_text()
         self.install()
         self.assertEqual(self.log.read_text().count(f'run {PIN} rustc --version'), 2)
         self.assertEqual(self.log.read_text().count('toolchain install'), 1)
-        self.assertEqual(profile.read_text(), '# existing text without newline\n' + line + '\n')
+        self.assertTrue(profile.read_text().startswith('# existing text without newline\n'))
+        self.assertEqual(profile.read_text(), profile_after_install)
         self.assertFalse((self.home / '.profile').exists())
-        bashrc = self.home / '.bashrc'
-        self.assertEqual(bashrc.read_text().count(line), 1)
-        for start, rest in [(self.tools, self.tools), (self.env['PATH'], f'{cargo_bin}:{self.tools}')]:
+        self.assertEqual(bashrc.read_text(), bashrc_after_install)
+        for start, expected in [(self.tools, f'{self.binary.parent}:{self.tools}'),
+                                (self.env['PATH'], f'{self.binary.parent}:{self.env["PATH"]}'),
+                                (f'{self.tools}:{self.binary.parent}', f'{self.tools}:{self.binary.parent}')]:
             path = subprocess.check_output(['bash', '-c', '. "$HOME/.bashrc"; . "$HOME/.bash_profile"; filentui && echo "$PATH"'],
                                            env={**self.env, 'PATH': str(start)}, text=True).strip()
-            self.assertEqual(path, f'{self.binary.parent}:{rest}')
+            self.assertEqual(path, expected)
         self.assertNotIn('sudo', self.log.read_text())
 
     def test_zsh_and_fish_profiles(self):
@@ -118,16 +123,20 @@ class InstallerTest(unittest.TestCase):
                 config = self.home / ('custom ' + shell)
                 env = {'SHELL': '/bin/' + shell, env_name: str(config)}
                 first = self.install(**env)
-                line = first.split('For this terminal, run:\n  ')[1].splitlines()[0]
+                cmd = ('fish_add_path --path --move "$HOME/.local/bin"' if shell == 'fish'
+                       else 'export PATH="$HOME/.local/bin:$PATH"')
+                self.assertIn(f'For this terminal, run:\n  {cmd}\n  filentui\n', first)
+                rc = (config / filename).read_text()
                 self.install(**env)
-                self.assertEqual((config / filename).read_text().strip(), line)
+                self.assertEqual((config / filename).read_text(), rc)
                 self.assertFalse((self.home / '.bashrc').exists())
                 if exe := shutil.which(shell):
                     opts = ['-dfc'] if shell == 'zsh' else ['--no-config', '-c']
                     check_path = 'echo "$PATH"' if shell == 'zsh' else 'string join : $PATH'
-                    output = subprocess.check_output([exe, *opts, line + '; ' + line + '; filentui && ' + check_path],
+                    output = subprocess.check_output([exe, *opts, rc + rc + 'filentui && ' + check_path],
                                                      env={**self.env, **env}, text=True).strip()
-                    self.assertEqual(output, f'{self.binary.parent}:{cargo_bin}:{self.tools}')
+                    rest = self.env['PATH'] if shell == 'zsh' else f'{cargo_bin}:{self.tools}'
+                    self.assertEqual(output, f'{self.binary.parent}:{rest}')
         self.assertNotIn('toolchain install', self.log.read_text())
 
     def test_build_failure_does_not_change_install_or_profiles(self):

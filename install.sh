@@ -106,8 +106,8 @@ add_line() {
         printf 'Updated %s\n' "$rc"
     fi
 }
-# Pad both ends with colons so we can move an exact PATH entry, even in POSIX .profile.
-path_cmd='PATH=${PATH:+:$PATH:}; case $PATH in *":$HOME/.local/bin:"*) PATH=${PATH%%":$HOME/.local/bin:"*}:${PATH#*":$HOME/.local/bin:"} ;; esac; export PATH="$HOME/.local/bin${PATH%:}"'
+terminal_cmd='export PATH="$HOME/.local/bin:$PATH"'
+path_cmd='if [ -x "$HOME/.local/bin/filentui" ] && [ "$(command -v filentui)" != "$HOME/.local/bin/filentui" ]; then export PATH="$HOME/.local/bin:$PATH"; fi'
 profiles=()
 shell=${SHELL:-}
 case ${shell##*/} in
@@ -121,15 +121,16 @@ case ${shell##*/} in
     zsh) profiles+=("${ZDOTDIR:-$HOME}/.zshrc") ;;
     fish)
         profiles+=("${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/filentui-path.fish")
-        path_cmd='fish_add_path --path --move "$HOME/.local/bin"' ;;
+        terminal_cmd='fish_add_path --path --move "$HOME/.local/bin"'
+        path_cmd='contains -- "$HOME/.local/bin/filentui" (command -s filentui); or fish_add_path --path --move "$HOME/.local/bin"' ;;
     sh|dash|ksh) profiles+=("$HOME/.profile") ;;
-    *) path_cmd=''; printf '%s\n' 'Unknown shell: add ~/.local/bin to PATH yourself.' ;;
+    *) terminal_cmd=''; printf '%s\n' 'Unknown shell: add ~/.local/bin to PATH yourself.' ;;
 esac
 current=$(type -P filentui || true)
 if [[ -n $current && ! $current -ef $bin/filentui ]]; then
     printf 'Your current PATH selects %s. Put ~/.local/bin first to use the new installation.\n' "$current"
 fi
-if [[ -n $path_cmd ]]; then printf 'For this terminal, run:\n  %s\n  filentui\n' "$path_cmd"; fi
+if [[ -n $terminal_cmd ]]; then printf 'For this terminal, run:\n  %s\n  filentui\n' "$terminal_cmd"; fi
 if $modify_path; then
     for rc in "${profiles[@]}"; do add_line "$rc"; done
 fi
